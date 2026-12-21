@@ -439,10 +439,38 @@ def build_a64():
     return init, tests
 
 
+def gen_execpers_map():
+    """execpers_map.h with every personality's tables, regenerated when stale (as htest_x64.kernel_headers
+    does): tools/device.py build generates it for the QEMU kernel, but a clean EPOCROOT has only the
+    sym92-only header the patches seed it with, and sexecpers.cpp names EXEC91_FAST_COUNT and friends
+    from the other personalities. Returns the header path (for object dependencies), or None."""
+    k = os.path.join(EKA, 'kernel')
+    table = os.path.join(k, 'execpers_map.h')
+    execs = os.path.join(k, 'execs.txt')
+    pers = os.path.join(ROOT, 'personalities')
+    maps = [os.path.join(pers, p, 'exec.map') for p in sorted(os.listdir(pers))
+            if os.path.isfile(os.path.join(pers, p, 'exec.map'))]
+    gen = os.path.join(ROOT, 'tools/personality/gen_exec_map.py')
+    if not (maps and os.path.isfile(execs)):
+        return table if os.path.isfile(table) else None
+    stale = True
+    if os.path.isfile(table):
+        try:
+            stale = 'EXEC92_MAX_FAST' not in open(table).read() or \
+                any(os.path.getmtime(f) > os.path.getmtime(table) for f in [gen, execs] + maps)
+        except OSError:
+            stale = True
+    if stale:
+        run([sys.executable, '-I', gen, execs, table] +
+            ['%s=%s' % (os.path.basename(os.path.dirname(m)), m) for m in maps])
+    return table
+
+
 def kernel_layer(bout, rt, nk, hdrs, link, x64_cc=None, selected=None):
     """the kernel layer (generic EPL kernel sources + our memory model, kernel platform, test variant, built-in
     kernel modules) and the kn_* tests, for the CPU of KCPU: arm (clang, ARM32) or a64 (GCC 14 ILP32, hosted-arm64
     P3a). link(o, name, objs) links one kn_* test and returns its executable."""
+    table = gen_execpers_map()
     ilp32 = KCPU in ('a64', 'x64')
     kfl = kernel_flags_a64() if ilp32 else kernel_flags()
     if KCPU == 'x64':
@@ -459,7 +487,7 @@ def kernel_layer(bout, rt, nk, hdrs, link, x64_cc=None, selected=None):
               '-I', os.path.join(EKA, 'include/kernel'), '-I', os.path.join(EKA, 'common'),
               '-I', os.path.join(EKA, 'include/drivers'), '-D__EXPORT_MEMCPY__']
     if nk:
-        khdrs = hdrs + nk_headers() + glob.glob(os.path.join(SRC, 'kernel/linux/*.h')) + [os.path.join(SRC, 'guest', 'guest.h')] + \
+        khdrs = hdrs + ([table] if table else []) + nk_headers() + glob.glob(os.path.join(SRC, 'kernel/linux/*.h')) + [os.path.join(SRC, 'guest', 'guest.h')] + \
             glob.glob(os.path.join(SRC, 'memmodel/linux/*.h')) + glob.glob(os.path.join(SRC, 'include/*.h')) + \
             glob.glob(os.path.join(SRC, 'include/board/*.h')) + [os.path.join(ROOT, 'src/standins/_shared/iscpeer.inl'), os.path.join(ROOT, 'src/standins/_shared/iscrx.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_modem_core.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_ccpu.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_light.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_hostbridge.h')]
         # array_eabi: the ARM EABI's __cxa_vec_*/__aeabi_vec_* helpers; GCC for arm64 emits array new/delete inline and
