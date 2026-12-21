@@ -93,7 +93,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -108,8 +108,13 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-android-hosted-
 
+      # packages must be overridden: setup-android v3 defaults to 'tools platform-tools', and the SDK
+      # repository no longer offers 'tools', so its sdkmanager (16.0) dies with
+      # "Warning: Failed to find package 'tools'" / exit 1 before installing anything.
       - name: Install Android SDK packages
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install SDK platform, build-tools, NDK and CMake
         run: |
@@ -139,7 +144,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -164,8 +169,13 @@ jobs:
             meson ninja-build clang gcc-aarch64-linux-gnu curl unzip
           df -h .
 
+      # packages must be overridden: setup-android v3 defaults to 'tools platform-tools', and the SDK
+      # repository no longer offers 'tools', so its sdkmanager (16.0) dies with
+      # "Warning: Failed to find package 'tools'" / exit 1 before installing anything.
       - name: Install Android SDK packages
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install SDK platform, build-tools, NDK and CMake
         run: |
