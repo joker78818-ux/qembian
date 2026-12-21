@@ -261,6 +261,26 @@ jobs:
           fi
           exit $rc
 
+      # With the APK and both kn_efiles present, android_hosted_app_test.py's
+      # Apk cases run for real (libsymbian.so byte-identical to the a64
+      # kn_efile, both ABIs, extractNativeLibs, no firmware in the APK).
+      - name: Check the APK
+        run: |
+          set +e
+          rc=0
+          ls -lh android-hosted/app/build/outputs/apk/release/app-release.apk > apk-check.log 2>&1 || rc=1
+          sha256sum android-hosted/app/build/outputs/apk/release/app-release.apk >> apk-check.log 2>&1 || rc=1
+          python3 tests/android_hosted_app_test.py >> apk-check.log 2>&1 || rc=1
+          python3 tests/android_probe_test.py >> apk-check.log 2>&1 || rc=1
+          python3 tests/nu_check_test.py >> apk-check.log 2>&1 || rc=1
+          python3 tests/android_seccomp_audit_test.py >> apk-check.log 2>&1 || rc=1
+          tail -n 80 apk-check.log
+          if [ "$rc" -ne 0 ]; then
+            tailmsg=$(tail -n 30 apk-check.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=APK check failed::$tailmsg"
+          fi
+          exit $rc
+
       - name: Upload APK build logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -269,21 +289,10 @@ jobs:
           path: |
             kn_efile.log
             gl_deps.log
+            apk-check.log
             android-hosted/gradle-assemble.log
           if-no-files-found: ignore
           retention-days: 7
-
-      # With the APK and both kn_efiles present, android_hosted_app_test.py's
-      # Apk cases run for real (libsymbian.so byte-identical to the a64
-      # kn_efile, both ABIs, extractNativeLibs, no firmware in the APK).
-      - name: Check the APK
-        run: |
-          ls -lh android-hosted/app/build/outputs/apk/release/app-release.apk
-          sha256sum android-hosted/app/build/outputs/apk/release/app-release.apk
-          python3 tests/android_hosted_app_test.py
-          python3 tests/android_probe_test.py
-          python3 tests/nu_check_test.py
-          python3 tests/android_seccomp_audit_test.py
 
       - name: Upload the release APK
         uses: actions/upload-artifact@v4
