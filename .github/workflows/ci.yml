@@ -68,6 +68,9 @@ jobs:
       # out to (gl_tmp_mark_32bit, xlat_fuzz, pixel_deploy, glserver_android).
       - name: Install test tools
         run: |
+          # the runner image's Microsoft apt repo currently answers 403 (expired
+          # signing key) and apt-get update aborts on it; nothing here needs it
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang llvm lld rsync pkg-config libglib2.0-dev libepoxy-dev
@@ -145,6 +148,9 @@ jobs:
 
       - name: Install test tools
         run: |
+          # the runner image's Microsoft apt repo currently answers 403 (expired
+          # signing key) and apt-get update aborts on it; nothing here needs it
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang llvm lld rsync pkg-config libglib2.0-dev libepoxy-dev \

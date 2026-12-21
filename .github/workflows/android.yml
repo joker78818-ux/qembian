@@ -167,6 +167,9 @@ jobs:
       # seccomp_audit.py scans the a64 binaries with aarch64-linux-gnu-objdump.
       - name: Install native build tools
         run: |
+          # the runner image's Microsoft apt repo currently answers 403 (expired
+          # signing key) and apt-get update aborts on it; nothing here needs it
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             ninja-build clang gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu curl unzip
