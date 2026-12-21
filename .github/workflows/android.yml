@@ -217,10 +217,17 @@ jobs:
       # a64 one (copySymbian in app/build.gradle.kts).
       - name: Build the phone programs (kn_efile)
         run: |
-          python3 tools/hosted/htest.py --arch a64 --rom nokia-808-rm807 --build-only kn_efile
-          python3 tools/hosted/htest.py --arch arm --rom nokia-808-rm807 --build-only kn_efile
+          set +e
+          rc=0
+          python3 tools/hosted/htest.py --arch a64 --rom nokia-808-rm807 --build-only kn_efile > kn_efile.log 2>&1 || rc=1
+          python3 tools/hosted/htest.py --arch arm --rom nokia-808-rm807 --build-only kn_efile >> kn_efile.log 2>&1 || rc=1
           ls -lh build/hosted/htest/a64/nokia-808-rm807/t/kn_efile \
-                 build/hosted/htest/dev/nokia-808-rm807/t/kn_efile
+                 build/hosted/htest/dev/nokia-808-rm807/t/kn_efile >> kn_efile.log 2>&1 || true
+          tail -n 80 kn_efile.log
+          if [ "$rc" -ne 0 ]; then
+            tail -n 25 kn_efile.log | while IFS= read -r line; do echo "::error title=kn_efile build failed::$line"; done
+          fi
+          exit $rc
 
       # What libhostedgl.so links against, per ABI at API 29: the Android glib,
       # libsyvg.a and the epoxy shim, into build/android-hosted/deps/<abi>/.
@@ -228,12 +235,39 @@ jobs:
       # the runner's SDK instead.
       - name: Build the GL server's Android deps
         run: |
+          set +e
           export ANDROID_NDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}"
-          tools/hosted/android/gl_deps.sh
+          tools/hosted/android/gl_deps.sh > gl_deps.log 2>&1
+          rc=$?
+          tail -n 80 gl_deps.log
+          if [ "$rc" -ne 0 ]; then
+            tail -n 25 gl_deps.log | while IFS= read -r line; do echo "::error title=GL deps build failed::$line"; done
+          fi
+          exit $rc
 
       - name: Assemble the release APK (android-hosted)
         working-directory: android-hosted
-        run: ./gradlew --stacktrace assembleRelease testDebugUnitTest
+        run: |
+          set +e
+          ./gradlew --stacktrace assembleRelease testDebugUnitTest > gradle-assemble.log 2>&1
+          rc=$?
+          tail -n 80 gradle-assemble.log
+          if [ "$rc" -ne 0 ]; then
+            tail -n 25 gradle-assemble.log | while IFS= read -r line; do echo "::error title=assembleRelease failed::$line"; done
+          fi
+          exit $rc
+
+      - name: Upload APK build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-build-logs
+          path: |
+            kn_efile.log
+            gl_deps.log
+            android-hosted/gradle-assemble.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       # With the APK and both kn_efiles present, android_hosted_app_test.py's
       # Apk cases run for real (libsymbian.so byte-identical to the a64
