@@ -1,0 +1,229 @@
+# Android: the hosted app in android-hosted/ (org.qembian.hosted, the Nokia
+# 808 on the hosted-arm64 kernel as an unrooted app; android-hosted/README.md).
+#
+# ONLY android-hosted is built here. The android/ project (QEMU inside an app,
+# org.qembian.phone) is an abandoned proof of concept and is intentionally not
+# built or tested by this workflow. (android/native/build.sh appears below
+# only as a path filter and via tools/hosted/android/gl_deps.sh, which reuses
+# it to cross-build glib/libsyvg for the hosted app's GL server.)
+#
+# Jobs:
+#   unit-tests  JVM unit tests + lintDebug for android-hosted. lint is a gate
+#               on purpose: app/build.gradle.kts makes NewApi fatal (an API 30
+#               call crashed the app on Android 10, 2026-12-03).
+#   apk         the full release APK, the same build as
+#               tools/hosted/android/m1.sh build: fetch the pinned Symbian
+#               sources (sources.lock), assemble the EPOCROOT
+#               (scripts/setup-epocroot.sh in the legacy container), build
+#               both phone programs (kn_efile: a64 translator and native
+#               ARM32), build the GL server's Android deps (gl_deps.sh), then
+#               ./gradlew assembleRelease. The APK bundles no firmware (push
+#               your own pack with firmware_pack.py, never commit it) and is
+#               signed with the debug key, like every local build
+#               (app/build.gradle.kts: release signingConfig = debug).
+#
+# The trigger paths list android-hosted/ first, then the trees the hosted APK
+# is actually linked from (src/hosted, src/qemu-syborg, src/syvg and the
+# tools/scripts that build them), so a change there also rebuilds the APK.
+
+name: Android hosted (android-hosted)
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "android-hosted/**"
+      - "src/hosted/**"
+      - "src/qemu-syborg/**"
+      - "src/syvg/**"
+      - "tools/hosted/android/**"
+      - "tools/hosted/htest.py"
+      - "android/native/**"
+      - "scripts/build-syvg.sh"
+      - "scripts/fetch.sh"
+      - "scripts/setup-epocroot.sh"
+      - "scripts/in-container.sh"
+      - "container/Containerfile"
+      - "patches/**"
+      - "personalities/**"
+      - "models/nokia-808-rm807/**"
+      - "sources.lock"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android-hosted/**"
+      - "src/hosted/**"
+      - "src/qemu-syborg/**"
+      - "src/syvg/**"
+      - "tools/hosted/android/**"
+      - "tools/hosted/htest.py"
+      - "android/native/**"
+      - "scripts/build-syvg.sh"
+      - "scripts/fetch.sh"
+      - "scripts/setup-epocroot.sh"
+      - "scripts/in-container.sh"
+      - "container/Containerfile"
+      - "patches/**"
+      - "personalities/**"
+      - "models/nokia-808-rm807/**"
+      - "sources.lock"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Keep in step with android-hosted/app/build.gradle.kts (compileSdk, ndkVersion)
+  # and tools/hosted/android/gl_deps.sh (the NDK it defaults to).
+  ANDROID_COMPILE_SDK: "36"
+  ANDROID_BUILD_TOOLS: "36.0.0"
+  ANDROID_NDK_VERSION: "28.2.13676358"
+
+jobs:
+  unit-tests:
+    name: Unit tests & lint (android-hosted)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-android-hosted-${{ hashFiles('android-hosted/**/*.gradle.kts', 'android-hosted/gradle.properties', 'android-hosted/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-android-hosted-
+
+      - name: Install Android SDK packages
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK platform, build-tools, NDK and CMake
+        run: |
+          sdkmanager "platforms;android-${ANDROID_COMPILE_SDK}" \
+                     "build-tools;${ANDROID_BUILD_TOOLS}" \
+                     "ndk;${ANDROID_NDK_VERSION}" \
+                     "cmake;3.22.1"
+
+      - name: JVM unit tests and lint (android-hosted)
+        working-directory: android-hosted
+        run: ./gradlew --stacktrace testDebugUnitTest lintDebug
+
+      - name: Upload lint and test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-hosted-reports
+          path: android-hosted/app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  apk:
+    name: Release APK (android-hosted)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-android-hosted-${{ hashFiles('android-hosted/**/*.gradle.kts', 'android-hosted/gradle.properties', 'android-hosted/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-android-hosted-
+
+      # meson/ninja: gl_deps.sh cross-builds glib; clang + the aarch64 cross
+      # compiler: htest.py builds kn_efile (a64 via aarch64-linux-gnu-gcc,
+      # ARM32 via clang; tools/hosted/htest.py tool()).
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            meson ninja-build clang gcc-aarch64-linux-gnu curl unzip
+          df -h .
+
+      - name: Install Android SDK packages
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK platform, build-tools, NDK and CMake
+        run: |
+          sdkmanager "platforms;android-${ANDROID_COMPILE_SDK}" \
+                     "build-tools;${ANDROID_BUILD_TOOLS}" \
+                     "ndk;${ANDROID_NDK_VERSION}" \
+                     "cmake;3.22.1"
+
+      # Pinned Symbian sources (SymbianSource kernelhwsrv/adapt.Qemu/graphics,
+      # PDK 4.0a, toolchains) that the EPOCROOT is assembled from.
+      - name: Fetch pinned sources
+        run: ./scripts/fetch.sh
+
+      # Builds the legacy squeeze container on first use (ENGINE=docker: the
+      # project normally uses podman), unpacks the PDK into build/epocroot and
+      # applies the kernel/baseport patches (patches/, personalities/*/patches).
+      - name: Assemble the EPOCROOT
+        run: ENGINE=docker ./scripts/setup-epocroot.sh
+
+      # The phone programs the APK carries as libsymbian.so (a64 translator)
+      # and libsymbian32.so (native ARM32); assembleRelease fails without the
+      # a64 one (copySymbian in app/build.gradle.kts).
+      - name: Build the phone programs (kn_efile)
+        run: |
+          python3 tools/hosted/htest.py --arch a64 --rom nokia-808-rm807 --build-only kn_efile
+          python3 tools/hosted/htest.py --arch arm --rom nokia-808-rm807 --build-only kn_efile
+          ls -lh build/hosted/htest/a64/nokia-808-rm807/t/kn_efile \
+                 build/hosted/htest/dev/nokia-808-rm807/t/kn_efile
+
+      # What libhostedgl.so links against, per ABI at API 29: the Android glib,
+      # libsyvg.a and the epoxy shim, into build/android-hosted/deps/<abi>/.
+      # gl_deps.sh finds the NDK at $HOME/Android/Sdk by default; point it at
+      # the runner's SDK instead.
+      - name: Build the GL server's Android deps
+        run: |
+          export ANDROID_NDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}"
+          tools/hosted/android/gl_deps.sh
+
+      - name: Assemble the release APK (android-hosted)
+        working-directory: android-hosted
+        run: ./gradlew --stacktrace assembleRelease testDebugUnitTest
+
+      # With the APK and both kn_efiles present, android_hosted_app_test.py's
+      # Apk cases run for real (libsymbian.so byte-identical to the a64
+      # kn_efile, both ABIs, extractNativeLibs, no firmware in the APK).
+      - name: Check the APK
+        run: |
+          ls -lh android-hosted/app/build/outputs/apk/release/app-release.apk
+          sha256sum android-hosted/app/build/outputs/apk/release/app-release.apk
+          python3 tests/android_hosted_app_test.py
+          python3 tests/android_probe_test.py
+          python3 tests/nu_check_test.py
+          python3 tests/android_seccomp_audit_test.py
+
+      - name: Upload the release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: qembian-hosted-release-apk
+          path: android-hosted/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,156 @@
+# CI: the host-side test suite (tests/*_test.py) and the docs link check.
+#
+# Two jobs:
+#   host-tests  the gate: every tests/*_test.py that can run in a clean checkout
+#               (no phone firmware, no EPOCROOT, no Qt desktop stack), plus
+#               tests/docs-links.sh. Needs Python 3.12 (not 3.11 despite the
+#               README's "3.11 or newer": tools/cmt/nor.py uses PEP 701 nested
+#               quotes in f-strings, a syntax error before 3.12).
+#   full-tests  non-blocking: the whole suite with no exclusions, so the
+#               excluded tests below still run and stay visible. Remove
+#               `continue-on-error` once they are green in a clean checkout.
+#
+# Tests run one file at a time (`python3 tests/<name>_test.py`), the way the
+# docs invoke them, not via `unittest discover`: several modules import a
+# helper called `probe` from different directories and collide when imported
+# into one process, and a few are scripts that exit non-zero on failure
+# instead of unit tests.
+#
+# Excluded from the gate job (still run by full-tests):
+#   * needs scripts/fetch.sh sources / an EPOCROOT (scripts/setup-epocroot.sh):
+#     personality_check_test.py; the glserver_* script tests (they build the
+#     GL server harness from external/oss.FCL.sf.os.graphics and friends)
+#   * needs proprietary phone firmware in roms/ (never in CI):
+#     res808_layoutscale_test.py, import_index_test.py (its LayoutTest resolves
+#     the 808 firmware version dir, which is "no-firmware" without a ROM store)
+#   * needs PyQt6 (desktop phone window): hosted_x64_gui_test.py,
+#     phone_window_test.py, sydb_power_test.py
+#   * needs the Nokia Symbian SDK ($S3SDK, not redistributable):
+#     gles_arrays_test.py
+#   * already failing on master at debcf0e (2026-12-21); fix and un-exclude:
+#     android_firmware_pack_test.py (Qsparse round-trip), isi_replies_test.py
+#     (UICC 0x21 unanswered), isiprobe_test.py (ordinals match the ROM),
+#     isirecord_test.py + modem_unit_test.py (fake-modem harness does not
+#     compile: syborg_modem_env.h's "hrt.h" is not on the include path),
+#     kms_flipq_test.py (test binary crashes), lightldd_salights_test.py
+#     (hosted light address string drift), touch_mt_test.py (touch_mt.h still
+#     uses TouchXf/syborg_gl_kms_fit after the SyglTouchXf rename)
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-tests:
+    name: Host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # clang/llvm-mc/rsync/pkg-config + glib/epoxy: tools a few tests shell
+      # out to (gl_tmp_mark_32bit, xlat_fuzz, pixel_deploy, glserver_android).
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang llvm rsync pkg-config libglib2.0-dev libepoxy-dev
+          python3 -m pip install numpy
+
+      - name: Check documentation links
+        run: bash tests/docs-links.sh
+
+      - name: Run host tests
+        run: |
+          set +e
+          EXCLUDE="
+          personality_check_test.py
+          glserver_bells_test.py glserver_cp_variants_test.py
+          glserver_diag_modes_test.py glserver_diag_skip_test.py
+          glserver_direct_test.py glserver_es2_compose_test.py
+          glserver_fb_rebind_test.py glserver_full_overwrite_test.py
+          glserver_panel_test.py
+          glserver_present_swap_test.py glserver_release_build_test.py
+          glserver_rt_priority_test.py glserver_test.py
+          glserver_trace_test.py glserver_vg_variants_test.py
+          res808_layoutscale_test.py import_index_test.py
+          hosted_x64_gui_test.py phone_window_test.py sydb_power_test.py
+          gles_arrays_test.py
+          android_firmware_pack_test.py isi_replies_test.py isiprobe_test.py
+          isirecord_test.py kms_flipq_test.py lightldd_salights_test.py
+          modem_unit_test.py touch_mt_test.py
+          "
+          fail=0; ran=0; excluded=0
+          for f in tests/*_test.py; do
+            skip=0
+            for x in $EXCLUDE; do [ "$x" = "$(basename "$f")" ] && skip=1; done
+            if [ "$skip" -eq 1 ]; then echo "SKIP (excluded, see header) $f"; excluded=$((excluded + 1)); continue; fi
+            ran=$((ran + 1))
+            echo "===== $f ====="
+            timeout 300 python3 "$f"
+            rc=$?
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; else echo "FAIL ($rc) $f"; fail=1; fi
+          done
+          echo "ran=$ran excluded=$excluded"
+          exit $fail
+
+  full-tests:
+    name: Full test suite (non-blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang llvm rsync pkg-config libglib2.0-dev libepoxy-dev \
+            libgl1 libegl1 libxkbcommon-x11-0
+          python3 -m pip install numpy PyQt6
+
+      - name: Run every host test
+        run: |
+          set +e
+          fail=0; ran=0
+          : > full-test.log
+          for f in tests/*_test.py; do
+            ran=$((ran + 1))
+            echo "===== $f =====" | tee -a full-test.log
+            timeout 300 python3 "$f" >> full-test.log 2>&1
+            rc=$?
+            if [ "$rc" -eq 0 ]; then echo "PASS $f" | tee -a full-test.log; else echo "FAIL ($rc) $f" | tee -a full-test.log; fail=1; fi
+          done
+          echo "ran=$ran" | tee -a full-test.log
+          exit $fail
+
+      - name: Upload full-suite log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-test-log
+          path: full-test.log
+          if-no-files-found: ignore
+          retention-days: 7
