@@ -160,13 +160,14 @@ jobs:
             ${{ runner.os }}-gradle-android-hosted-
 
       # meson/ninja: gl_deps.sh cross-builds glib; clang + the aarch64 cross
-      # compiler: htest.py builds kn_efile (a64 via aarch64-linux-gnu-gcc,
+      # compilers (g++ too: cc1plus is a separate package on Ubuntu):
+      # htest.py builds kn_efile (a64 via aarch64-linux-gnu-gcc/g++,
       # ARM32 via clang; tools/hosted/htest.py tool()).
       - name: Install native build tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            meson ninja-build clang gcc-aarch64-linux-gnu curl unzip
+            meson ninja-build clang gcc-aarch64-linux-gnu g++-aarch64-linux-gnu curl unzip
           df -h .
 
       # packages must be overridden: setup-android v3 defaults to 'tools platform-tools', and the SDK

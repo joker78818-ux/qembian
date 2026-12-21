@@ -466,11 +466,29 @@ def gen_execpers_map():
     return table
 
 
+def gen_keyboard_map():
+    """syborg_keyboard_map.h (the guest EKEYB table syborg_keyboard.h includes), generated into the
+    EPOCROOT baseport from the device's keymap - scripts/build-syborg.sh does this for the QEMU kernel
+    and htest_x64 for its own, so a clean EPOCROOT has no file and the hosted Ekeyb module did not
+    compile. Rewritten only when the content changes (the device may change between runs)."""
+    keys = os.path.join(ROOT, 'build/epocroot/sf/adapt/qemu/baseport/syborg/keyboard/syborg_keyboard_map.h')
+    if not os.path.isdir(os.path.dirname(keys)):
+        return None
+    cmd = [sys.executable, '-I', os.path.join(ROOT, 'tools/device.py'), 'gen', 'keymap-header'] + ([DEVICE] if DEVICE else [])
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode:
+        sys.exit('htest: %s\n%s%s' % (' '.join(cmd), r.stdout.decode(errors='replace'), r.stderr.decode(errors='replace')))
+    if not os.path.isfile(keys) or open(keys, 'rb').read() != r.stdout:
+        open(keys, 'wb').write(r.stdout)
+    return keys
+
+
 def kernel_layer(bout, rt, nk, hdrs, link, x64_cc=None, selected=None):
     """the kernel layer (generic EPL kernel sources + our memory model, kernel platform, test variant, built-in
     kernel modules) and the kn_* tests, for the CPU of KCPU: arm (clang, ARM32) or a64 (GCC 14 ILP32, hosted-arm64
     P3a). link(o, name, objs) links one kn_* test and returns its executable."""
     table = gen_execpers_map()
+    keys = gen_keyboard_map()
     ilp32 = KCPU in ('a64', 'x64')
     kfl = kernel_flags_a64() if ilp32 else kernel_flags()
     if KCPU == 'x64':
@@ -487,7 +505,7 @@ def kernel_layer(bout, rt, nk, hdrs, link, x64_cc=None, selected=None):
               '-I', os.path.join(EKA, 'include/kernel'), '-I', os.path.join(EKA, 'common'),
               '-I', os.path.join(EKA, 'include/drivers'), '-D__EXPORT_MEMCPY__']
     if nk:
-        khdrs = hdrs + ([table] if table else []) + nk_headers() + glob.glob(os.path.join(SRC, 'kernel/linux/*.h')) + [os.path.join(SRC, 'guest', 'guest.h')] + \
+        khdrs = hdrs + [t for t in (table, keys) if t] + nk_headers() + glob.glob(os.path.join(SRC, 'kernel/linux/*.h')) + [os.path.join(SRC, 'guest', 'guest.h')] + \
             glob.glob(os.path.join(SRC, 'memmodel/linux/*.h')) + glob.glob(os.path.join(SRC, 'include/*.h')) + \
             glob.glob(os.path.join(SRC, 'include/board/*.h')) + [os.path.join(ROOT, 'src/standins/_shared/iscpeer.inl'), os.path.join(ROOT, 'src/standins/_shared/iscrx.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_modem_core.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_ccpu.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_light.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_hostbridge.h')]
         # array_eabi: the ARM EABI's __cxa_vec_*/__aeabi_vec_* helpers; GCC for arm64 emits array new/delete inline and
