@@ -193,7 +193,24 @@ jobs:
       # project normally uses podman), unpacks the PDK into build/epocroot and
       # applies the kernel/baseport patches (patches/, personalities/*/patches).
       - name: Assemble the EPOCROOT
-        run: ENGINE=docker ./scripts/setup-epocroot.sh
+        run: |
+          set +e
+          ENGINE=docker ./scripts/setup-epocroot.sh > epocroot.log 2>&1
+          rc=$?
+          tail -n 80 epocroot.log
+          if [ "$rc" -ne 0 ]; then
+            tail -n 25 epocroot.log | while IFS= read -r line; do echo "::error title=EPOCROOT failed (exit $rc)::$line"; done
+          fi
+          exit $rc
+
+      - name: Upload EPOCROOT log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: epocroot-log
+          path: epocroot.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       # The phone programs the APK carries as libsymbian.so (a64 translator)
       # and libsymbian32.so (native ARM32); assembleRelease fails without the

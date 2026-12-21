@@ -106,7 +106,7 @@ jobs:
             echo "===== $f ====="
             timeout 300 python3 "$f"
             rc=$?
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; else echo "FAIL ($rc) $f"; echo "$f" >> fails.txt; fail=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; else echo "FAIL ($rc) $f"; echo "$f" >> fails.txt; echo "::error title=Host test failed::$f exited with code $rc"; fail=1; fi
           done
           echo "ran=$ran excluded=$excluded"
           {
