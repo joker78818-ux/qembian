@@ -64,13 +64,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      # clang/llvm-mc/rsync/pkg-config + glib/epoxy: tools a few tests shell
+      # clang/llvm-mc/ld.lld/rsync/pkg-config + glib/epoxy: tools a few tests shell
       # out to (gl_tmp_mark_32bit, xlat_fuzz, pixel_deploy, glserver_android).
       - name: Install test tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang llvm rsync pkg-config libglib2.0-dev libepoxy-dev
+            clang llvm lld rsync pkg-config libglib2.0-dev libepoxy-dev
           python3 -m pip install numpy
 
       - name: Check documentation links
@@ -104,9 +104,14 @@ jobs:
             if [ "$skip" -eq 1 ]; then echo "SKIP (excluded, see header) $f"; excluded=$((excluded + 1)); continue; fi
             ran=$((ran + 1))
             echo "===== $f ====="
-            timeout 300 python3 "$f"
+            timeout 300 python3 "$f" > test-output.txt 2>&1
             rc=$?
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; else echo "FAIL ($rc) $f"; echo "$f" >> fails.txt; echo "::error title=Host test failed::$f exited with code $rc"; fail=1; fi
+            cat test-output.txt
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; else
+              echo "FAIL ($rc) $f"; echo "$f" >> fails.txt; fail=1
+              tailmsg=$(tail -n 15 test-output.txt | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+              echo "::error title=Host test failed::$f (exit $rc)%0A$tailmsg"
+            fi
           done
           echo "ran=$ran excluded=$excluded"
           {
@@ -142,7 +147,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang llvm rsync pkg-config libglib2.0-dev libepoxy-dev \
+            clang llvm lld rsync pkg-config libglib2.0-dev libepoxy-dev \
             libgl1 libegl1 libxkbcommon-x11-0
           python3 -m pip install numpy PyQt6
 
