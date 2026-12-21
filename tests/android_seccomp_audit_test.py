@@ -124,7 +124,22 @@ class Audit(unittest.TestCase):
             self.assertTrue(where, what)
 
 
-@unittest.skipUnless(sa.default_binaries() and shutil.which('aarch64-suse-linux-objdump'), 'needs the a64 build')
+class Objdump(unittest.TestCase):
+    def test_find_objdump_fallback(self):
+        # regression: binary_svcs hard-coded the SUSE toolchain's objdump name, so the audit died with
+        # FileNotFoundError wherever only Ubuntu's aarch64-linux-gnu-objdump exists (the CI runners)
+        import unittest.mock as mock
+        both = {'aarch64-suse-linux-objdump': '/opt/suse/bin/aarch64-suse-linux-objdump',
+                'aarch64-linux-gnu-objdump': '/usr/bin/aarch64-linux-gnu-objdump'}
+        with mock.patch.object(sa.shutil, 'which', lambda n: both.get(n)):
+            self.assertTrue(sa.find_objdump().endswith('aarch64-suse-linux-objdump'))
+        with mock.patch.object(sa.shutil, 'which', lambda n: both.get(n) if 'gnu' in n else None):
+            self.assertTrue(sa.find_objdump().endswith('aarch64-linux-gnu-objdump'))
+        with mock.patch.object(sa.shutil, 'which', lambda n: None):
+            self.assertIsNone(sa.find_objdump())
+
+
+@unittest.skipUnless(sa.default_binaries() and sa.find_objdump(), 'needs the a64 build and an aarch64 objdump')
 class Binaries(unittest.TestCase):
     def test_every_svc_resolved_or_hand_checked(self):
         res = sa.audit(set(SNAP['tags']['android-15.0.0_r1']['allowed']), NRS)

@@ -28,6 +28,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -216,11 +217,17 @@ INSN = re.compile(r'^\s*([0-9a-f]+):\s+[0-9a-f]{8}\s+(\S+)\s*(.*)$')
 FUNC = re.compile(r'^[0-9a-f]+ <([^>]+)>:')
 
 
-def binary_svcs(path, objdump='aarch64-suse-linux-objdump'):
+def find_objdump():
+    """the aarch64 objdump: the SUSE cross toolchain's name on the dev machines, Ubuntu's elsewhere"""
+    return shutil.which('aarch64-suse-linux-objdump') or shutil.which('aarch64-linux-gnu-objdump')
+
+
+def binary_svcs(path, objdump=None):
     """[(function, nr or None)] for every svc #0 in an aarch64 ELF (LP64 or ILP32): the constant last moved into
     x8/w8 before it in the same function (in listing order). svc keeps x8, so a loop or a later call that reuses the
     number without a new mov (the kernel's Park: futex; nu_main: mmap) still resolves. None: x8 came from elsewhere"""
-    out = subprocess.run([objdump, '-d', path], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run([objdump or find_objdump() or 'aarch64-suse-linux-objdump', '-d', path],
+                         capture_output=True, text=True, check=True).stdout
     res, fn, x8, consts, start = [], '?', None, set(), 0
 
     def close():
