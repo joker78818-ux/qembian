@@ -97,6 +97,7 @@ jobs:
           modem_unit_test.py touch_mt_test.py
           "
           fail=0; ran=0; excluded=0
+          : > fails.txt
           for f in tests/*_test.py; do
             skip=0
             for x in $EXCLUDE; do [ "$x" = "$(basename "$f")" ] && skip=1; done
@@ -105,10 +106,24 @@ jobs:
             echo "===== $f ====="
             timeout 300 python3 "$f"
             rc=$?
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; else echo "FAIL ($rc) $f"; fail=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; else echo "FAIL ($rc) $f"; echo "$f" >> fails.txt; fail=1; fi
           done
           echo "ran=$ran excluded=$excluded"
+          {
+            echo "## Host tests"
+            echo "ran=$ran excluded=$excluded"
+            if [ -s fails.txt ]; then echo "Failing tests:"; sed 's/^/- /' fails.txt; fi
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           exit $fail
+
+      - name: Upload failing test list
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-failing-tests
+          path: fails.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
   full-tests:
     name: Full test suite (non-blocking)
