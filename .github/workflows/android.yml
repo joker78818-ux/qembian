@@ -159,7 +159,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-android-hosted-
 
-      # meson/ninja: gl_deps.sh cross-builds glib; clang + the aarch64 cross
+      # ninja: gl_deps.sh cross-builds glib (its meson >= 1.4 requirement rules out
+      # Ubuntu 24.04's meson 1.3.2, so meson comes from pip); clang + the aarch64 cross
       # compilers (g++ too: cc1plus is a separate package on Ubuntu):
       # htest.py builds kn_efile (a64 via aarch64-linux-gnu-gcc/g++,
       # ARM32 via clang; tools/hosted/htest.py tool()).
@@ -167,7 +168,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            meson ninja-build clang gcc-aarch64-linux-gnu g++-aarch64-linux-gnu curl unzip
+            ninja-build clang gcc-aarch64-linux-gnu g++-aarch64-linux-gnu curl unzip
+          sudo python3 -m pip install --break-system-packages 'meson>=1.4,<1.9'
+          meson --version
           df -h .
 
       # packages must be overridden: setup-android v3 defaults to 'tools platform-tools', and the SDK
