@@ -26,8 +26,13 @@ accesses in 60 s, **all** in `nokiac6.unmodelled` — no L4/INTCPS/EMIF access a
 image+0x1004 reads/writes physical `0x00..0x28`, branches into `0x28`, and (with only the logger
 at physical 0 returning zeros) slides through `andeq r0,r0,r0` space forever (pc == address,
 reaching 0x0392d1f4 in 60 s). So the early code expects the image XIP-mapped at physical 0, not
-only in SDRAM; the image is now aliased there (`nokiac6.flash`, image-sized, writes land in the
-RAM copy [I]). The next trace shows how far XIP bring-up then gets.
+only in SDRAM; the image was first aliased there (`nokiac6.flash`, writes landing in the RAM
+copy [I]). Second trace (run 51125660602) [V run]: the alias served all physical-0 accesses
+(none logged), but boot then escaped to a Thumb slide at 0xeb000774 in unmodelled space
+(13,652,163 lines, still no peripheral access) — consistent with the stub's writes to header
+words 0x00/0x04 corrupting the RAM copy those words are later re-read from. The flash window
+is now a ROM region (writes dropped, like NOR). The next trace shows how far XIP bring-up
+gets with that fixed.
 
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
@@ -64,7 +69,7 @@ confirmed from a real RM-718 image — the first trace will show whether the ass
 
 | Address | Block | State |
 |---|---|---|
-| 0x00000000 | GPMC CS0 flash window | model: alias of the SDRAM backing, image-sized (the `rom=` image XIP) [V run: stub accesses at 0x00..0x28, then a branch into it] |
+| 0x00000000 | GPMC CS0 flash window | model: ROM copy of the image, image-sized, writes dropped (the `rom=` image XIP) [V run: stub accesses at 0x00..0x28, then a branch into it; a writable alias corrupted header words and boot escaped to 0xeb000774] |
 | 0x80000000 | SDRAM CS0, 256 MB | model: RAM + the `rom=` image [TRM base; size from the phone's spec] |
 | 0x4806a000 | UART3 (debug console) | model: 16550a mmio, regshift 2 [TRM] |
 | 0x48200000 | INTCPS interrupt controller | logger `nokiac6.intcps` [TRM] |
@@ -75,7 +80,7 @@ confirmed from a real RM-718 image — the first trace will show whether the ass
 ## Next steps (evidence-driven, in order)
 
 1. ~~Confirm the load address/entry from a first trace~~ (done for the load: the stub uses
-   physical 0, image+0x28 XIP; the image is now aliased at GPMC CS0). Re-run the workflow and
+   physical 0, image+0x28 XIP; the image is now a ROM region at GPMC CS0 (a writable alias let boot escape to 0xeb000774)). Re-run the workflow and
    read the new trace: where does XIP bring-up get to (page-table setup? XZIP decompression of
    the demand-paged core? first PRCM/INTCPS poll?) — that names the next modelled block.
 2. First trace (`-d unimp`): which PRCM/INTCPS registers the early firmware polls. Model the
