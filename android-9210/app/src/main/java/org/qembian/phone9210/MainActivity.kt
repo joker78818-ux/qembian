@@ -21,6 +21,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.content.Intent
+import android.net.Uri
+import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -39,6 +43,11 @@ class MainActivity : Activity() {
     private var quitting = false
 
     private var started = false
+
+    private companion object {
+        const val ARGS_NAME = "qemu-args.txt"
+        const val REQ_IMPORT_ZIP = 9210
+    }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -63,7 +72,8 @@ class MainActivity : Activity() {
             setPadding(48, 96, 48, 48)
             textSize = 15f
             text = "No Nokia 9210 bundle found.\n\n" +
-                "Import one, then tap Retry:\n\n" +
+                "Import one, then tap Retry — or tap \"Import bundle zip…\" and pick the\n" +
+                "downloaded artifact zip (no file-manager moving needed):\n\n" +
                 "• No PC: GitHub → Actions → \"Android 9210 firmware bundle\" → download the\n" +
                 "nokia9210-bundle artifact (a zip in a zip: extract twice), then put the\n" +
                 "nokia9210 folder into\n" +
@@ -72,7 +82,8 @@ class MainActivity : Activity() {
                 "• With a PC:\n" +
                 "  python3 android-9210/tools/make_bundle.py <firmware dir>\n" +
                 "  android-9210/tools/push_bundle.sh\n\n" +
-                "(android-9210/README.md)"
+                "(android-9210/README.md)\n\nLooked in:\n" +
+                bundleRoots().joinToString("\n") { it.absolutePath }
         }
         val retry = Button(this).apply {
             text = "Retry"
@@ -86,9 +97,26 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val importButton = Button(this).apply {
+            text = "Import bundle zip…"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                        "application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivityForResult(intent, REQ_IMPORT_ZIP)
+            }
+        }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buttons.addView(retry, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        buttons.addView(importButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(msg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        col.addView(retry, LinearLayout.LayoutParams(
+        col.addView(buttons, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(col)
     }
@@ -137,13 +165,93 @@ class MainActivity : Activity() {
         startScreenPoll(data)
     }
 
-    /** The bundle under files/bundles (where push_bundle.sh puts it) or the external files dir
-     *  (where the no-PC artifact import goes), in either place's tolerated layouts: BundleFinder. */
-    private fun findBundle(): File? {
-        val roots = listOfNotNull(
-            File(filesDir, "bundles"),
-            getExternalFilesDir("bundles")?.let { File(it, "bundles") })
-        return BundleFinder.find(roots)
+    /** The bundle search roots: internal files/bundles first (where push_bundle.sh puts it and
+     *  the zip import below lands), then its parent files/, then the same two in the external
+     *  files dir (where a manual copy may have gone one level up). BundleFinder tolerates the
+     *  layouts within each root; the no-bundle screen lists these paths when it finds nothing. */
+    private fun bundleRoots(): List<File> = listOfNotNull(
+        File(filesDir, "bundles"),
+        filesDir,
+        getExternalFilesDir("bundles")?.let { File(it, "bundles") },
+        getExternalFilesDir(null),
+    )
+
+    private fun findBundle(): File? = BundleFinder.find(bundleRoots())
+
+    /** The picked bundle zip (the no-PC import): read it, unwrap the GitHub artifact's
+     *  zip-in-a-zip if needed, and extract the bundle into internal files/bundles/nokia9210/ —
+     *  the app's own storage, so no file-manager write into Android/data/ is involved. */
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_IMPORT_ZIP || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        thread(name = "bundle-import") {
+            val err = try {
+                importBundleZip(uri)
+                null
+            } catch (e: Exception) {
+                e.message ?: e.toString()
+            }
+            runOnUiThread {
+                if (err == null) {
+                    val b = findBundle()
+                    Log.i("qembian9210", "bundle imported: $b")
+                    if (b != null) {
+                        startPhone(b)
+                    } else {
+                        Toast.makeText(this, "Imported, but no bundle found — see README", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    Toast.makeText(this, "Import failed: $err", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun importBundleZip(uri: Uri) {
+        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalArgumentException("cannot read the picked file")
+        val target = File(filesDir, "bundles/nokia9210").apply { mkdirs() }
+        if (importZip(bytes, target)) return
+        // the GitHub artifact download wraps our bundle zip in another zip: unwrap one level
+        ZipInputStream(ByteArrayInputStream(bytes)).use { outer ->
+            var e = outer.nextEntry
+            while (e != null && !e.name.endsWith(".zip")) {
+                outer.closeEntry()
+                e = outer.nextEntry
+            }
+            if (e != null && importZip(outer.readBytes(), target)) return
+        }
+        throw IllegalArgumentException("no qemu-args.txt in that zip — pick the nokia9210-bundle artifact zip")
+    }
+
+    /** Extracts a bundle zip into [target]: finds the entry ending in qemu-args.txt, strips its
+     *  prefix (nokia9210/) from every entry under it, and writes the rest (rom/ROM.bin,
+     *  bundle.json, flash.img) beside it. True when qemu-args.txt was among the entries. */
+    private fun importZip(bytes: ByteArray, target: File): Boolean {
+        val entries = mutableListOf<Pair<String, ByteArray>>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zin ->
+            var e = zin.nextEntry
+            while (e != null) {
+                if (!e.isDirectory) entries.add(e.name.replace('\\', '/') to zin.readBytes())
+                zin.closeEntry()
+                e = zin.nextEntry
+            }
+        }
+        val argsEntry = entries.firstOrNull { it.first.endsWith(ARGS_NAME) } ?: return false
+        val prefix = argsEntry.first.removeSuffix(ARGS_NAME)
+        val base = target.canonicalPath
+        for ((name, data) in entries) {
+            if (!name.startsWith(prefix)) continue
+            val rel = name.removePrefix(prefix)
+            if (rel.isEmpty()) continue
+            val out = File(target, rel)
+            if (!out.canonicalPath.startsWith(base + File.separator)) continue   // zip-slip guard
+            out.parentFile?.mkdirs()
+            out.writeBytes(data)
+        }
+        return true
     }
 
     /** The screen, the way the desktop window gets it (eka1/tools/ngage_phone.py): ask QEMU for a

@@ -51,6 +51,12 @@ class BundleFinderTest {
     }
 
     @Test
+    fun deeplyNested() {
+        val r = root()
+        assertEquals(put(r, "a/b/c/d/qemu-args.txt"), BundleFinder.find(listOf(r)))
+    }
+
+    @Test
     fun exactBeatsWrappedWithinARoot() {
         val r = root()
         val exact = put(r, "nokia9210/qemu-args.txt")

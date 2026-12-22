@@ -27,7 +27,7 @@ object BundleFinder {
             if (File(root, ARGS).isFile) return root
             var level = subdirs(root)
             // the wrapped layouts, shallowest first; nokia9210-named folders win within a level
-            repeat(3) {
+            repeat(4) {
                 level.firstOrNull { it.name.contains("9210") && File(it, ARGS).isFile }?.let { return it }
                 level.firstOrNull { File(it, ARGS).isFile }?.let { return it }
                 level = level.flatMap { subdirs(it) }
