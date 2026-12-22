@@ -1,0 +1,317 @@
+# Nokia C6-01 (RM-718) firmware test: fetch the pinned RM-718 core firmware from the
+# Internet Archive, extract its SOS core partition with the repo's own FIASCO tools
+# (tools/fiasco.py + tools/fw/identity.py), build the desktop qemu-system-arm
+# (scripts/build-qemu-ngage.sh, which includes -M nokiac6), and smoke-boot the
+# extracted image on the OMAP3430 bring-up board for a bounded time.
+#
+# At scaffold stage the boot log is the deliverable: it shows which OMAP3430
+# blocks the firmware touches first (docs/devices/nokia-c6-01-rm718/bring-up.md).
+# The extracted core image and the logs are uploaded as short-lived artifacts.
+#
+# No firmware is committed to the repository: it is fetched at run time from the
+# public archive, SHA-1 pinned below and verified. Run manually
+# (workflow_dispatch, optionally forcing a fresh download) or let the weekly
+# schedule refresh the artifacts.
+
+name: Nokia C6-01 (RM-718) firmware test
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_download:
+        description: "Re-download the firmware instead of using the cached copy"
+        type: boolean
+        default: false
+      boot_seconds:
+        description: "Smoke-boot duration in seconds"
+        type: string
+        default: "60"
+  schedule:
+    # Mondays 05:23 UTC: keep a fresh test bundle around (the download/build
+    # caches make this cheap; artifact retention is 30 days).
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nokia-c6-01-firmware-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # archive.org item C0_00 (BB5 firmware set), RM718/ directory, Belle Refresh
+  # 111.040.1511 core image (128835110 bytes): SHA-1/size from the item metadata.
+  FW_FILE: "RM-718_111.040.1511_79u_prd.core.fpsx"
+  FW_URL: "https://archive.org/download/C0_00/RM718/RM-718_111.040.1511_79u_prd.core.fpsx"
+  FW_SHA1: "3d6a82d4eb80f2c2a0731e20d2a334fbf9838736"
+  FW_SIZE: "128835110"
+  # QEMU tarball pinned in sources.lock; seeded into downloads/ so that
+  # scripts/build-qemu-ngage.sh does not run scripts/fetch.sh (which would
+  # fetch all of sources.lock, most of it unrelated to this workflow).
+  QEMU_TARBALL: "qemu-11.1.3.tar.xz"
+  QEMU_URL: "https://download.qemu.org/qemu-11.1.3.tar.xz"
+  QEMU_SHA256: "5a8289c7940dc77d3873c81a6c29ba3afe1446fc9d36e77fa1658cdbecb84b22"
+
+jobs:
+  test:
+    name: RM-718 firmware smoke boot (-M nokiac6)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache downloads (firmware + QEMU tarball)
+        uses: actions/cache@v4
+        with:
+          path: |
+            downloads
+            downloads-firmware
+          key: nokia-c6-01-rm718-${{ env.FW_SHA1 }}-qemu-${{ env.QEMU_SHA256 }}
+          restore-keys: |
+            nokia-c6-01-rm718-
+
+      - name: Cache the QEMU build tree
+        uses: actions/cache@v4
+        with:
+          path: build/qemu-ngage
+          key: qemu-ngage-11.1.3-${{ hashFiles('src/qemu-ngage/hw/arm/*', 'scripts/build-qemu-ngage.sh', 'patches/qemu-ngage/*') }}
+          restore-keys: |
+            qemu-ngage-11.1.3-
+
+      # The runner image's Microsoft apt repo currently answers 403 with an
+      # expired signing key and aborts apt-get update (same as in
+      # android-9210-firmware.yml); nothing here needs it.
+      - name: Install build tools
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc ninja-build curl patch xz-utils libglib2.0-dev libpixman-1-dev
+          sudo python3 -m pip install --break-system-packages 'meson>=1.5,<1.9'
+          meson --version
+          ninja --version
+          gcc --version | head -n 1
+
+      - name: Download and verify the RM-718 core firmware
+        run: |
+          set +e
+          mkdir -p downloads-firmware
+          FW="downloads-firmware/$FW_FILE"
+          if [ "${{ inputs.force_download }}" = "true" ]; then rm -f "$FW"; fi
+          if [ ! -f "$FW" ]; then
+            curl -L --fail --retry 3 -o "$FW" "$FW_URL" >> firmware.log 2>&1
+            rc=$?
+            if [ $rc -ne 0 ]; then
+              tail -n 60 firmware.log
+              tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+              echo "::error title=Firmware download failed::$tailmsg"
+              exit 1
+            fi
+          fi
+          ls -lh "$FW" >> firmware.log 2>&1
+          size=$(stat -c %s "$FW")
+          echo "$FW_SHA1  $FW" | sha1sum -c - >> firmware.log 2>&1
+          rc=$?
+          if [ "$size" != "$FW_SIZE" ]; then
+            echo "size mismatch: $size != $FW_SIZE" >> firmware.log
+            rc=1
+          fi
+          tail -n 60 firmware.log
+          if [ $rc -ne 0 ]; then
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=Firmware checksum mismatch::$tailmsg"
+          fi
+          exit $rc
+
+      - name: Seed the QEMU tarball
+        run: |
+          set +e
+          mkdir -p downloads
+          TB="downloads/$QEMU_TARBALL"
+          if [ ! -f "$TB" ]; then
+            curl -L --fail --retry 3 -o "$TB" "$QEMU_URL" >> firmware.log 2>&1
+            rc=$?
+            if [ $rc -ne 0 ]; then
+              tail -n 60 firmware.log
+              echo "::error title=QEMU tarball download failed::curl exited $rc (see firmware.log)"
+              exit 1
+            fi
+          fi
+          echo "$QEMU_SHA256  $TB" | sha256sum -c - >> firmware.log 2>&1
+          rc=$?
+          tail -n 20 firmware.log
+          if [ $rc -ne 0 ]; then
+            echo "::error title=QEMU tarball checksum mismatch::sha256sum failed (see firmware.log)"
+          fi
+          exit $rc
+
+      - name: Build qemu-system-arm (desktop, includes -M nokiac6)
+        run: |
+          set +e
+          scripts/build-qemu-ngage.sh >> firmware.log 2>&1
+          rc=$?
+          tail -n 60 firmware.log
+          if [ $rc -ne 0 ]; then
+            echo "::error title=QEMU build failed::scripts/build-qemu-ngage.sh exited $rc (see firmware.log and build/logs/)"
+          fi
+          exit $rc
+
+      # tools/fiasco.py splits the BB5 container; tools/fw/identity.py assembles
+      # one partition and inflates a compressed SOS* core (plain SOS+CORE is cut
+      # to its TRomHeader the same way). The result is the raw XIP core image the
+      # nokiac6 board loads at SDRAM base; entry = load base + TRomHeader offset
+      # [I: the real entry is set by the phone's X-loader/XZIP chain, which this
+      # scaffold does not model yet].
+      - name: Extract the SOS core image
+        run: |
+          set +e
+          mkdir -p work
+          python3 -I - >> firmware.log 2>&1 <<'PY'
+          import mmap, os, struct, sys
+          sys.path.insert(0, 'tools')
+          sys.path.insert(0, 'tools/fw')
+          import fiasco, identity
+
+          path = os.path.join('downloads-firmware', os.environ['FW_FILE'])
+          with open(path, 'rb') as f:
+              m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+              names = []
+              for _p, tag, _d, name, _s, _l, _q in fiasco.blocks(m):
+                  if tag in (0x27, 0x28) and name and name not in names:
+                      names.append(name)
+          print('partitions: %s' % ', '.join(names))
+          core = next((n for n in ('SOS+CORE', 'SOS*CORE', 'SOS_CORE') if n in names), None)
+          if core is None:
+              raise SystemExit('no SOS core partition in %s (have: %s)' % (path, ', '.join(names)))
+          hdr, body = identity.assemble(path, core)
+          if '*' in core:
+              img, _rest = identity.inflate_sos(hdr, body)
+              trom = 0
+          else:
+              data = hdr + body
+              img = trom = None
+              for off in range(0, min(len(data) - 0x90, 0x10000), 0x100):
+                  if struct.unpack_from('<I', data, off + 0x8c)[0] in (0x80000000, 0xF8000000):
+                      img, trom = data[off:], off
+                      break
+              if img is None:
+                  raise SystemExit('no TRomHeader (iRomBase at +0x8c) in the plain core partition')
+          base_va = struct.unpack_from('<I', img, 0x8c)[0]
+          entry = 0x80000000 + trom
+          open('work/core.bin', 'wb').write(img)
+          with open('work/core-info.txt', 'w') as f:
+              f.write('partition=%s\n' % core)
+              f.write('image_bytes=%d\n' % len(img))
+              f.write('iRomBase=0x%08x\n' % base_va)
+              f.write('trom_offset=0x%x\n' % trom)
+              f.write('entry=0x%08x\n' % entry)
+          print('core: %s, %d bytes, iRomBase 0x%08x, trom +0x%x, entry 0x%08x'
+                % (core, len(img), base_va, trom, entry))
+          PY
+          rc=$?
+          tail -n 60 firmware.log
+          if [ $rc -ne 0 ]; then
+            echo "::error title=Core extraction failed::see firmware.log (partition listing above)"
+          fi
+          exit $rc
+
+      - name: Smoke-boot on -M nokiac6 (bounded)
+        run: |
+          set +e
+          BOOT="${{ inputs.boot_seconds }}"
+          case "$BOOT" in ''|*[!0-9]*) BOOT=60 ;; esac
+          ENTRY=$(sed -n 's/^entry=//p' work/core-info.txt)
+          echo "booting for ${BOOT}s, entry=$ENTRY" >> firmware.log
+          timeout "$BOOT" build/qemu-ngage/build/qemu-system-arm \
+            -M nokiac6,rom=work/core.bin,entry="$ENTRY" \
+            -display none -monitor none \
+            -serial file:work/serial.log \
+            -d unimp -D work/boot.log > work/qemu-stdout.log 2>&1
+          rc=$?
+          # 124 = timeout killed QEMU while it was running: the expected outcome
+          # for a firmware image on a scaffold board. 0 = QEMU exited by itself.
+          if [ $rc -ne 124 ] && [ $rc -ne 0 ]; then
+            tail -n 60 work/qemu-stdout.log >> firmware.log 2>&1
+            tail -n 60 firmware.log
+            echo "::error title=QEMU smoke boot failed::qemu-system-arm exited $rc (see logs)"
+            exit 1
+          fi
+          if [ ! -s work/boot.log ]; then
+            tail -n 60 work/qemu-stdout.log >> firmware.log 2>&1
+            tail -n 60 firmware.log
+            echo "::error title=No boot log::QEMU produced no unimp trace (see firmware.log)"
+            exit 1
+          fi
+          {
+            echo "qemu exit: $rc (124 = still running at timeout)"
+            wc -l work/boot.log work/serial.log work/qemu-stdout.log
+          } >> firmware.log 2>&1
+          tail -n 60 firmware.log
+
+      - name: Package the bundle and summarize
+        run: |
+          set +e
+          python3 - <<'PY' >> firmware.log 2>&1
+          import hashlib, os, zipfile
+          files = ['work/core.bin', 'work/core-info.txt', 'work/boot.log',
+                   'work/serial.log', 'work/qemu-stdout.log', 'firmware.log']
+          out = 'nokia-c6-01-rm718-bundle.zip'
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+              for p in files:
+                  if os.path.exists(p):
+                      z.write(p, os.path.basename(p))
+          data = open(out, 'rb').read()
+          print('%s: %d bytes, sha256 %s' % (out, len(data), hashlib.sha256(data).hexdigest()))
+          PY
+          rc=$?
+          tail -n 60 firmware.log
+          if [ $rc -ne 0 ]; then
+            echo "::error title=Packaging failed::python zip step exited $rc (see firmware.log)"
+            exit 1
+          fi
+          {
+            echo "## Nokia C6-01 (RM-718) firmware smoke boot"
+            echo
+            echo "Firmware: \`$FW_FILE\` (archive.org item \`C0_00\`, SHA-1 \`$FW_SHA1\`), extracted SOS core,"
+            echo "booted on the desktop \`qemu-system-arm -M nokiac6\` scaffold board. The **nokia-c6-01-rm718-bundle**"
+            echo "artifact below holds \`core.bin\`, \`boot.log\` (\`-d unimp\` trace), \`serial.log\` (UART3) and \`core-info.txt\`."
+            echo
+            echo '```'
+            cat work/core-info.txt
+            echo '```'
+            echo
+            echo "First boot-log lines:"
+            echo
+            echo '```'
+            head -n 12 work/boot.log
+            echo '...'
+            tail -n 5 work/boot.log
+            echo '```'
+            echo
+            echo "UART3 serial output (first 2000 bytes):"
+            echo
+            echo '```'
+            head -c 2000 work/serial.log 2>/dev/null || true
+            echo
+            echo '```'
+            sha256sum nokia-c6-01-rm718-bundle.zip
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: nokia-c6-01-rm718-bundle
+          path: nokia-c6-01-rm718-bundle.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nokia-c6-01-test-logs
+          path: |
+            firmware.log
+            work/
+            build/logs/
+          if-no-files-found: ignore
+          retention-days: 7

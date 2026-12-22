@@ -29,6 +29,21 @@ display output: bring-up is serial-log driven until the DSS is modelled.
     scripts/build-qemu-ngage.sh            # builds qemu-system-arm with -M nokiac6
     qemu-system-arm -M nokiac6,rom=FILE[,entry=ADDR] -serial stdio -d unimp -D c6.log
 
+### Firmware: the RM-718 test workflow
+
+`.github/workflows/nokia-c6-01-firmware.yml` (manual, or Mondays 05:23 UTC) downloads the pinned
+RM-718 core firmware — archive.org item `C0_00`, `RM718/RM-718_111.040.1511_79u_prd.core.fpsx`,
+128835110 bytes, SHA-1 `3d6a82d4eb80f2c2a0731e20d2a334fbf9838736` (Belle Refresh 111.040.1511) —
+extracts the SOS core partition with the repo's own `tools/fiasco.py` + `tools/fw/identity.py`,
+builds the desktop QEMU, and smoke-boots the image on `-M nokiac6` for a bounded time. The run's
+`nokia-c6-01-rm718-bundle` artifact (`core.bin`, the `-d unimp` boot trace, the UART3 serial log)
+is the evidence the next modelling step is chosen from. Local equivalent:
+
+    curl -O https://archive.org/download/C0_00/RM718/RM-718_111.040.1511_79u_prd.core.fpsx
+    # verify the SHA-1 above; extract SOS+CORE/SOS*CORE as the workflow does
+    # (tools/fw/identity.py assemble + inflate_sos, cut to the TRomHeader)
+    qemu-system-arm -M nokiac6,rom=core.bin -display none -serial file:serial.log -d unimp -D boot.log
+
 `rom=FILE` is a raw EKA2 core image, loaded at SDRAM base 0x80000000; `entry=` (default
 0x80000000) is where the reset PC starts [I: the image layout and entry offset are to be
 confirmed from a real RM-718 image — the first trace will show whether the assumption holds].
@@ -46,8 +61,9 @@ confirmed from a real RM-718 image — the first trace will show whether the ass
 
 ## Next steps (evidence-driven, in order)
 
-1. Get a real RM-718 core image, confirm the load address and entry point from its header (and
-   how the phone's bootloader hands over to it); record the file and its SHA-256 here.
+1. Get a real RM-718 core image (the workflow above fetches 111.040.1511 artifact-side),
+   confirm the load address and entry point from its header and its first trace (and how the
+   phone's bootloader hands over to it); record the file and its SHA-256 here.
 2. First trace (`-d unimp`): which PRCM/INTCPS registers the early firmware polls. Model the
    INTCPS (the minimum the kernel needs to run with interrupts) and the polled PRCM
    clock/reset status bits, as the 9210's `nokia9210_ready[]` table was built.
