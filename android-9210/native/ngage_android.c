@@ -25,6 +25,7 @@
 #include <sys/resource.h>
 #include <signal.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 #define TAG "qembian9210"
 
@@ -41,14 +42,14 @@ int shm_unlink(const char *name)
     return -1;
 }
 
-static FILE *qemu_logf;   /* the tee'd QEMU log, for the signal marker below */
+static int qemu_log_fd = -1;   /* QEMU's stderr target, and the signal marker's */
 
 /* last words before a native death: appended straight to the log fd (write() is
    async-signal-safe), so the tail distinguishes "QEMU printed a fatal error and exited"
    from a silent signal death — and from a SIGKILL (OOM), which leaves no marker at all */
 static void log_signal_handler(int sig)
 {
-    if (qemu_logf) {
+    if (qemu_log_fd >= 0) {
         char msg[64];
         const char *prefix = "\n=== qemu died from signal ";
         size_t i = 0;
@@ -65,7 +66,7 @@ static void log_signal_handler(int sig)
         msg[i++] = '=';
         msg[i++] = '=';
         msg[i++] = '\n';
-        (void)!write(fileno(qemu_logf), msg, i);
+        (void)!write(qemu_log_fd, msg, i);
     }
     signal(sig, SIG_DFL);
     raise(sig);
@@ -78,34 +79,16 @@ static void *log_pump(void *arg)
     int fd = (int)(intptr_t)arg;
     char buf[1024];
     size_t len = 0;
-    /* Also tee to devices/nokia9210/qemu.log under $HOME (the Java side sets HOME=filesDir and
-       shows this file's tail on its error screen): logcat alone cannot be read without a PC,
-       and QEMU's dying words — the fatal message before an abort — are exactly what we need
-       when the emulator dies during start (2026-12-22 "again crashes"). */
-    FILE *logf = NULL;
-    const char *home = getenv("HOME");
-    if (home) {
-        char path[512];
-        if (snprintf(path, sizeof(path), "%s/devices/nokia9210/qemu.log", home) < (int)sizeof(path)) {
-            logf = fopen(path, "w");
-            qemu_logf = logf;
-        }
-    }
     for (;;) {
         ssize_t n = read(fd, buf + len, sizeof(buf) - 1 - len);
         if (n <= 0) {
-            break;
+            return NULL;
         }
         len += n;
         char *start = buf, *nl;
         while ((nl = memchr(start, '\n', buf + len - start))) {
             *nl = 0;
             __android_log_write(ANDROID_LOG_INFO, TAG, start);
-            if (logf) {
-                fputs(start, logf);
-                fputc('\n', logf);
-                fflush(logf);
-            }
             start = nl + 1;
         }
         len -= start - buf;
@@ -113,17 +96,9 @@ static void *log_pump(void *arg)
         if (len == sizeof(buf) - 1) {
             buf[len] = 0;
             __android_log_write(ANDROID_LOG_INFO, TAG, buf);
-            if (logf) {
-                fputs(buf, logf);
-                fflush(logf);
-            }
             len = 0;
         }
     }
-    if (logf) {
-        fclose(logf);
-    }
-    return NULL;
 }
 
 static void log_redirect(void)
@@ -132,11 +107,31 @@ static void log_redirect(void)
     signal(SIGABRT, log_signal_handler);
     signal(SIGBUS, log_signal_handler);
     signal(SIGILL, log_signal_handler);
+    /* stderr straight into the log file (synchronous kernel writes): a pump thread racing
+       QEMU's exit(1) after a fast machine-init failure loses the contents — the fatal message
+       sat in an undrained pipe when the process died (2026-12-22: log file missing/empty) */
+    const char *path = getenv("QEMBIAN_QEMU_LOG");
+    char fallback[512];
+    if (!path) {
+        const char *home = getenv("HOME");
+        if (home && snprintf(fallback, sizeof(fallback), "%s/devices/nokia9210/qemu.log", home) < (int)sizeof(fallback)) {
+            path = fallback;
+        }
+    }
+    if (path) {
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
+        if (fd >= 0) {
+            if (fd != 2) {
+                dup2(fd, 2);
+                close(fd);
+            }
+            qemu_log_fd = 2;
+        }
+    }
     int p[2];
     pthread_t t;
     if (pipe(p) == 0) {
         dup2(p[1], 1);
-        dup2(p[1], 2);
         close(p[1]);
         setvbuf(stdout, NULL, _IOLBF, 0);
         setvbuf(stderr, NULL, _IONBF, 0);

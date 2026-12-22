@@ -181,6 +181,7 @@ class MainActivity : Activity() {
         val flash = File(data, "9210.flash")
         if (seed.exists() && !flash.exists()) seed.copyTo(flash)
         Os.setenv("HOME", filesDir.absolutePath, true)
+        Os.setenv("QEMBIAN_QEMU_LOG", File(data, "qemu.log").absolutePath, true)
         val args = File(bundle, "qemu-args.txt").readLines().filter { it.isNotEmpty() }
             .map { it.replace("@BUNDLE@", bundle.absolutePath).replace("@DATA@", data.absolutePath) }
 
@@ -271,7 +272,11 @@ class MainActivity : Activity() {
      *  the screen, no PC/logcat needed. */
     private fun readQemuLogTail(): String? = try {
         val f = File(filesDir, "devices/nokia9210/qemu.log")
-        if (f.isFile) f.readLines().takeLast(20).joinToString("\n").takeIf { it.isNotBlank() } else null
+        when {
+            !f.isFile -> "MISSING (the native side never opened the log)"
+            f.length() == 0L -> "EMPTY (QEMU printed nothing before dying)"
+            else -> f.readLines().takeLast(20).joinToString("\n").takeIf { it.isNotBlank() }
+        }
     } catch (t: Throwable) {
         null
     }
