@@ -371,7 +371,7 @@ jobs:
             -M nokiac6,rom=work/core.bin,entry="$ENTRY",pcsample=250 \
             -display none -monitor none \
             -serial file:work/serial.log \
-            -d unimp -D work/boot.log > work/qemu-stdout.log 2>&1
+            -d unimp,int,cpu -D work/boot.log > work/qemu-stdout.log 2>&1
           rc=$?
           # 124 = timeout killed QEMU while it was running: the expected outcome
           # for a firmware image on a scaffold board. 0 = QEMU exited by itself.
@@ -415,6 +415,7 @@ jobs:
               lastd = collections.OrderedDict()
               ctx = collections.deque(maxlen=9)
               wild = None
+              exc = []
               tail = collections.deque(maxlen=tail_keep)
               with open(path, 'rb') as f:
                   for raw in f:
@@ -446,6 +447,8 @@ jobs:
                                   first.append(line)
                       else:
                           by_logger['(other QEMU unimp)'] += 1
+                          if len(exc) < 24 and ('taking exception' in line or line.startswith('...') or '(pc)=' in line):
+                              exc.append(line)
               tail = list(tail)
               with open(out_path, 'w') as f:
                   f.write('%s: %d lines, %d bytes\n' % (os.path.basename(path), total, size))
@@ -460,6 +463,9 @@ jobs:
                       f.write('  %s\n' % ln)
                   f.write('last distinct accesses:\n')
                   for ln in list(lastd.values())[-24:]:
+                      f.write('  %s\n' % ln)
+                  f.write('exceptions:\n')
+                  for ln in exc:
                       f.write('  %s\n' % ln)
                   f.write('top PCs (unmodelled):\n')
                   for pc, v in pcs.most_common(10):
@@ -509,7 +515,8 @@ jobs:
                       grep -m1 -E 'nokiac6\.pcsample: .*pc=00001ad8' work/boot-summary.txt;
                       awk '/^first distinct accesses:/{f=1;next} /^first wild/{f=0} f' work/boot-summary.txt | head -n 44;
                       awk '/^first wild access:/{f=1;next} /^last distinct/{f=0} f' work/boot-summary.txt | head -n 10;
-                      awk '/^last distinct accesses:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 20;
+                      awk '/^last distinct accesses:/{f=1;next} /^exceptions:/{f=0} f' work/boot-summary.txt | head -n 20;
+                      awk '/^exceptions:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 8;
                       awk '/^top PCs \(unmodelled\):/{f=1;next} /^top PCs \(sampler\):/{f=0} f' work/boot-summary.txt | head -n 5;
                       awk '/^top PCs \(sampler\):/{f=1;next} /^last lines:/{f=0} f' work/boot-summary.txt | head -n 5; } \
                      | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}' )

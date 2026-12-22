@@ -298,7 +298,7 @@ static void nokiac6_init(MachineState *machine)
         C6Unknown *tr = g_new0(C6Unknown, 1);
         hwaddr a;
 
-        tr->base = 0x30001000;
+        tr->base = 0x2fd01000;
         tr->name = "nokiac6.trace";
         tr->mem = g_hash_table_new(g_direct_hash, g_direct_equal);
         tr->seen = g_hash_table_new(g_direct_hash, g_direct_equal);
