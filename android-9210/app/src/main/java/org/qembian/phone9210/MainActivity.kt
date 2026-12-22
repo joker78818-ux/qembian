@@ -20,6 +20,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -37,6 +38,8 @@ class MainActivity : Activity() {
     @Volatile
     private var quitting = false
 
+    private var started = false
+
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -45,17 +48,54 @@ class MainActivity : Activity() {
         val bundle = findBundle()
         Log.i("qembian9210", "bundle: $bundle")
         if (bundle == null) {
-            setContentView(TextView(this).apply {
-                setTextColor(0xFFFFFFFF.toInt())
-                setBackgroundColor(0xFF000000.toInt())
-                setPadding(48, 96, 48, 48)
-                textSize = 16f
-                text = "No Nokia 9210 bundle.\n\nOn the PC:\n" +
-                    "  python3 android-9210/tools/make_bundle.py <firmware dir>\n" +
-                    "  android-9210/tools/push_bundle.sh\n\nthen start the app again. (android-9210/README.md)"
-            })
-            return
+            showNoBundle()
+        } else {
+            startPhone(bundle)
         }
+    }
+
+    /** No bundle where the app looks (BundleFinder's layouts): say where it should be, both ways
+     *  of putting it there, and offer Retry so importing the bundle needs no app restart. */
+    private fun showNoBundle() {
+        val msg = TextView(this).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xFF000000.toInt())
+            setPadding(48, 96, 48, 48)
+            textSize = 15f
+            text = "No Nokia 9210 bundle found.\n\n" +
+                "Import one, then tap Retry:\n\n" +
+                "• No PC: GitHub → Actions → \"Android 9210 firmware bundle\" → download the\n" +
+                "nokia9210-bundle artifact (a zip in a zip: extract twice), then put the\n" +
+                "nokia9210 folder into\n" +
+                "Android/data/org.qembian.phone9210/files/bundles/\n" +
+                "so that .../bundles/nokia9210/qemu-args.txt exists, with rom/ROM.bin beside it.\n\n" +
+                "• With a PC:\n" +
+                "  python3 android-9210/tools/make_bundle.py <firmware dir>\n" +
+                "  android-9210/tools/push_bundle.sh\n\n" +
+                "(android-9210/README.md)"
+        }
+        val retry = Button(this).apply {
+            text = "Retry"
+            setOnClickListener {
+                val b = findBundle()
+                Log.i("qembian9210", "bundle retry: $b")
+                if (b != null) {
+                    startPhone(b)
+                } else {
+                    Toast.makeText(this@MainActivity, "Still no bundle found", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(msg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        col.addView(retry, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        setContentView(col)
+    }
+
+    private fun startPhone(bundle: File) {
+        if (started) return
+        started = true
         val data = File(filesDir, "devices/nokia9210").apply { mkdirs() }
         // a seeded C: (make_bundle.py --flash-from flash.img) becomes the phone's DataFlash once;
         // without one the board creates the file blank and the phone formats it on first boot
@@ -97,16 +137,13 @@ class MainActivity : Activity() {
         startScreenPoll(data)
     }
 
-    /** files/bundles/nokia9210 first (where push_bundle.sh puts it), then the external files dir. */
+    /** The bundle under files/bundles (where push_bundle.sh puts it) or the external files dir
+     *  (where the no-PC artifact import goes), in either place's tolerated layouts: BundleFinder. */
     private fun findBundle(): File? {
-        val dirs = listOfNotNull(
+        val roots = listOfNotNull(
             File(filesDir, "bundles"),
             getExternalFilesDir("bundles")?.let { File(it, "bundles") })
-        for (d in dirs) {
-            val b = File(d, "nokia9210")
-            if (File(b, "qemu-args.txt").exists()) return b
-        }
-        return null
+        return BundleFinder.find(roots)
     }
 
     /** The screen, the way the desktop window gets it (eka1/tools/ngage_phone.py): ask QEMU for a
