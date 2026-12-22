@@ -15,14 +15,22 @@ firmware or a run.
 ## State
 
 **Scaffold only** (first step, `-M nokiac6`, `src/qemu-ngage/hw/arm/nokiac6.c`): Cortex-A8 CPU,
-256 MB SDRAM at the SDRC base, a raw core image loaded there with a configurable entry point,
-and the UART3 console (a real 16550a). Every other address falls into logging stand-ins in the
-9210 idiom (`nokiac6.unmodelled` over the whole space, named blocks layered above): accesses
-are logged once per word (`-d unimp`), written values are kept. The next device to model is
-chosen from that trace.
+256 MB SDRAM at the SDRC base, a raw core image loaded there with a configurable entry point
+and XIP-aliased at physical 0 (GPMC CS0, see below), and the UART3 console (a real 16550a).
+Every other address falls into logging stand-ins in the 9210 idiom (`nokiac6.unmodelled` over
+the whole space, named blocks layered above): accesses are logged once per word (`-d unimp`),
+written values are kept. The next device to model is chosen from that trace.
+
+First trace (111.040.1511 via the workflow below, run 51121168114) [V run]: 14,988,429 logged
+accesses in 60 s, **all** in `nokiac6.unmodelled` — no L4/INTCPS/EMIF access at all. The stub at
+image+0x1004 reads/writes physical `0x00..0x28`, branches into `0x28`, and (with only the logger
+at physical 0 returning zeros) slides through `andeq r0,r0,r0` space forever (pc == address,
+reaching 0x0392d1f4 in 60 s). So the early code expects the image XIP-mapped at physical 0, not
+only in SDRAM; the image is now aliased there (`nokiac6.flash`, image-sized, writes land in the
+RAM copy [I]). The next trace shows how far XIP bring-up then gets.
 
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
-PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry, SDRC timing, DSS
+PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no
 display output: bring-up is serial-log driven until the DSS is modelled.
 
@@ -56,6 +64,7 @@ confirmed from a real RM-718 image — the first trace will show whether the ass
 
 | Address | Block | State |
 |---|---|---|
+| 0x00000000 | GPMC CS0 flash window | model: alias of the SDRAM backing, image-sized (the `rom=` image XIP) [V run: stub accesses at 0x00..0x28, then a branch into it] |
 | 0x80000000 | SDRAM CS0, 256 MB | model: RAM + the `rom=` image [TRM base; size from the phone's spec] |
 | 0x4806a000 | UART3 (debug console) | model: 16550a mmio, regshift 2 [TRM] |
 | 0x48200000 | INTCPS interrupt controller | logger `nokiac6.intcps` [TRM] |
@@ -65,9 +74,10 @@ confirmed from a real RM-718 image — the first trace will show whether the ass
 
 ## Next steps (evidence-driven, in order)
 
-1. Get a real RM-718 core image (the workflow above fetches 111.040.1511 artifact-side),
-   confirm the load address and entry point from its header and its first trace (and how the
-   phone's bootloader hands over to it); record the file and its SHA-256 here.
+1. ~~Confirm the load address/entry from a first trace~~ (done for the load: the stub uses
+   physical 0, image+0x28 XIP; the image is now aliased at GPMC CS0). Re-run the workflow and
+   read the new trace: where does XIP bring-up get to (page-table setup? XZIP decompression of
+   the demand-paged core? first PRCM/INTCPS poll?) — that names the next modelled block.
 2. First trace (`-d unimp`): which PRCM/INTCPS registers the early firmware polls. Model the
    INTCPS (the minimum the kernel needs to run with interrupts) and the polled PRCM
    clock/reset status bits, as the 9210's `nokia9210_ready[]` table was built.

@@ -40,6 +40,13 @@ class Machine(unittest.TestCase):
         self.assertIn('scripts/build-qemu-ngage.sh', wf)
         self.assertIn('-M nokiac6,rom=', wf)
         self.assertIn('boot-summary.txt', wf)   # the raw trace is distilled+trimmed (896 MB on the first run)
+        self.assertIn('RM-718 boot trace (full summary in the bundle artifact)', wf)
+
+    def test_flash_alias(self):
+        """the first trace read/wrote physical 0x00..0x28 (GPMC CS0 XIP): the image is aliased there"""
+        s = BOARD.read_text()
+        self.assertIn('#define C6_FLASH_BASE   0x00000000u', s)
+        self.assertIn('memory_region_init_alias(flash, NULL, "nokiac6.flash", machine->ram, 0, len)', s)
 
     def test_built_by_both_scripts(self):
         for script in ('scripts/build-qemu-ngage.sh', 'android-9210/native/build.sh'):
