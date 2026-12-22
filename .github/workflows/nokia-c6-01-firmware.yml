@@ -281,8 +281,8 @@ jobs:
           emit "RM-718 dc4 T[8] tail + cache dispatcher, ARM disassembly (image+0x25a0..0x26a0)" work/slice-s4.txt
           sed -n '/^ *740:/,/^ *840:/p' work/disasm-arm.txt > work/slice-s5.txt
           emit "RM-718 stub entry path 5, ARM disassembly (image+0x740..0x840)" work/slice-s5.txt
-          sed -n '/^ *840:/,/^ *980:/p' work/disasm-arm.txt > work/slice-s6.txt
-          emit "RM-718 stub entry path 6, ARM disassembly (image+0x840..0x980)" work/slice-s6.txt
+          sed -n '/^ *ae0:/,/^ *bc0:/p' work/disasm-arm.txt > work/slice-s6.txt
+          emit "RM-718 dc4 T[12]/T[10]/T[11] helpers, ARM disassembly (image+0xae0..0xbc0)" work/slice-s6.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):
@@ -412,6 +412,7 @@ jobs:
               pcs = collections.Counter()
               spcs = collections.Counter()
               first, seen, head = [], set(), []
+              lastd = collections.OrderedDict()
               tail = collections.deque(maxlen=tail_keep)
               with open(path, 'rb') as f:
                   for raw in f:
@@ -426,6 +427,13 @@ jobs:
                           logger, rw, addr, _sz, _val, pc = m.groups()
                           by_logger[logger] += 1
                           (spcs if logger == 'nokiac6.pcsample' else pcs)[pc] += 1
+                          if logger != 'nokiac6.pcsample':
+                              k3 = (rw, addr, pc)
+                              if k3 in lastd:
+                                  del lastd[k3]
+                              lastd[k3] = line
+                              if len(lastd) > 200:
+                                  lastd.popitem(last=False)
                           if (logger == 'nokiac6.pcsample' and pc == '00001ad8') or (logger != 'nokiac6.pcsample' and len(first) < 56):
                               key = (logger, rw, addr, pc)
                               if key not in seen:
@@ -441,6 +449,9 @@ jobs:
                       f.write('  %-24s %d\n' % (k, v))
                   f.write('first distinct accesses:\n')
                   for ln in first:
+                      f.write('  %s\n' % ln)
+                  f.write('last distinct accesses:\n')
+                  for ln in list(lastd.values())[-24:]:
                       f.write('  %s\n' % ln)
                   f.write('top PCs (unmodelled):\n')
                   for pc, v in pcs.most_common(10):
@@ -487,7 +498,8 @@ jobs:
           if [ -f work/boot-summary.txt ]; then
             INFO=$( { head -n 1 work/boot-summary.txt;
                       awk '/^by logger:/{f=1;next} /^first distinct/{f=0} f' work/boot-summary.txt | head -n 4;
-                      awk '/^first distinct accesses:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 56;
+                      awk '/^first distinct accesses:/{f=1;next} /^last distinct/{f=0} f' work/boot-summary.txt | head -n 44;
+                      awk '/^last distinct accesses:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 12;
                       awk '/^top PCs \(unmodelled\):/{f=1;next} /^top PCs \(sampler\):/{f=0} f' work/boot-summary.txt | head -n 5;
                       awk '/^top PCs \(sampler\):/{f=1;next} /^last lines:/{f=0} f' work/boot-summary.txt | head -n 5; } \
                      | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}' )
