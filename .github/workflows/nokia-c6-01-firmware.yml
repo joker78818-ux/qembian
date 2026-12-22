@@ -227,9 +227,9 @@ jobs:
           dd if=work/core.bin of=work/slice.bin bs=1 skip=4096 count=4096 status=none 2>>firmware.log
           arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0x1000 work/slice.bin > work/disasm-arm.txt 2>>firmware.log
           arm-none-eabi-objdump -D -b binary -m arm -M force-thumb --adjust-vma=0x1000 work/slice.bin > work/disasm-thumb.txt 2>>firmware.log
-          DIS=$(grep -E '^ +1[b-e][0-9a-f]{2}:' work/disasm-arm.txt | head -n 120 | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+          DIS=$(grep -E '^ +1[d-e][0-9a-f]{2}:' work/disasm-arm.txt | head -n 70 | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
           if [ -n "$DIS" ]; then
-            echo "::warning title=RM-718 early XIP code, ARM disassembly (image+0x1b00..0x1e40; thumb view in bundle)::$DIS"
+            echo "::warning title=RM-718 called routines, ARM disassembly (image+0x1d00..0x1e40; full views in bundle)::$DIS"
           fi
           true
 
