@@ -71,6 +71,19 @@ image+0x1000. The node at 0xeb000778 is therefore most plausibly a physical ROM 
 now annotates +0x700..+0x800) — a tag-4-reachable node there justifies aliasing the ROM at
 0xEB000000 the same way it is already aliased at physical 0.
 
+Hexdump follow-up (run 51139707896) [V hexdump/disasm]: image+0x0 holds the ROM reset-vector
+table — the stub's four words are copies of vectors 0–3 (branch encodings confirmed) — but
+image+0x778 is code, not a list node, so VA 0xeb000778 is **not** flash+0x778 under any base
+mapping. The MMU-state slice (0x14cc+) shows the stub building its own software page tables
+(L1 base at `[sl+12]`): a VA→PA helper that walks descriptors (with MMU on, scanning the ROM
+mapping at 0xF8000000 for the matching descriptor), and an install helper (`bl 0x1564` calls)
+that panics on an occupied entry. VA 0xEB000000 is therefore one of the stub's own mappings;
+what it points at is decided by install callers not yet sliced. Next evidence: the install
+helper's region (0x15c0+) and a CI-side scan of the image for a walk head reaching tags
+4/22/13/10 with a plausible context base (`[node+8]+[node+12]-0x300000` in the 0x30000000
+window). The words at 0x1adc..0x1aff are elided by objdump itself (`...` in the disassembly);
+the hexdump now covers them too.
+
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no
