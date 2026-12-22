@@ -16,7 +16,7 @@ firmware or a run.
 
 **Scaffold only** (first step, `-M nokiac6`, `src/qemu-ngage/hw/arm/nokiac6.c`): Cortex-A8 CPU,
 256 MB SDRAM at the SDRC base, a raw core image loaded there with a configurable entry point
-and XIP-aliased at physical 0 (GPMC CS0, see below), and the UART3 console (a real 16550a).
+and XIP-mapped at physical 0 (GPMC CS0 ROM, see below), and the UART3 console (a real 16550a).
 Every other address falls into logging stand-ins in the 9210 idiom (`nokiac6.unmodelled` over
 the whole space, named blocks layered above): accesses are logged once per word (`-d unimp`),
 written values are kept. The next device to model is chosen from that trace.
@@ -31,8 +31,13 @@ copy [I]). Second trace (run 51125660602) [V run]: the alias served all physical
 (none logged), but boot then escaped to a Thumb slide at 0xeb000774 in unmodelled space
 (13,652,163 lines, still no peripheral access) — consistent with the stub's writes to header
 words 0x00/0x04 corrupting the RAM copy those words are later re-read from. The flash window
-is now a ROM region (writes dropped, like NOR). The next trace shows how far XIP bring-up
-gets with that fixed.
+is now a ROM region (writes dropped, like NOR).
+Third trace (run 51129980969, ROM window) [V run]: **51 logged accesses in 60 s** (2,814 bytes)
+— boot now runs real code for most of the minute instead of sliding. First access: a write of
+`0xea0006be` (a branch instruction) to VA `0x30003810` from physical pc `0x1b04` (vector-
+installation-shaped); top pc `0x1dc0` x32. Hypothesis: exception vectors/patching proceeded
+and the CPU now spins polling a status bit our loggers return as 0 (the per-word cap hides the
+loop after 16 hits per word).
 
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
@@ -69,7 +74,7 @@ confirmed from a real RM-718 image — the first trace will show whether the ass
 
 | Address | Block | State |
 |---|---|---|
-| 0x00000000 | GPMC CS0 flash window | model: ROM copy of the image, image-sized, writes dropped (the `rom=` image XIP) [V run: stub accesses at 0x00..0x28, then a branch into it; a writable alias corrupted header words and boot escaped to 0xeb000774] |
+| 0x00000000 | GPMC CS0 flash window | model: ROM copy of the image, image-sized, writes dropped (the `rom=` image XIP) [V run: stub accesses at 0x00..0x28, then a branch into it; a writable alias corrupted header words and boot escaped to 0xeb000774; as ROM the trace dropped to 51 accesses] |
 | 0x80000000 | SDRAM CS0, 256 MB | model: RAM + the `rom=` image [TRM base; size from the phone's spec] |
 | 0x4806a000 | UART3 (debug console) | model: 16550a mmio, regshift 2 [TRM] |
 | 0x48200000 | INTCPS interrupt controller | logger `nokiac6.intcps` [TRM] |
@@ -79,10 +84,10 @@ confirmed from a real RM-718 image — the first trace will show whether the ass
 
 ## Next steps (evidence-driven, in order)
 
-1. ~~Confirm the load address/entry from a first trace~~ (done for the load: the stub uses
-   physical 0, image+0x28 XIP; the image is now a ROM region at GPMC CS0 (a writable alias let boot escape to 0xeb000774)). Re-run the workflow and
-   read the new trace: where does XIP bring-up get to (page-table setup? XZIP decompression of
-   the demand-paged core? first PRCM/INTCPS poll?) — that names the next modelled block.
+1. ~~Confirm the load address/entry~~ / ~~ROM vs alias~~ (done, traces 1-3 in State): the
+   image is a ROM region at GPMC CS0. Read the poll target out of the latest trace's first
+   distinct accesses (the workflow annotation lists up to 40) and model that block's status
+   bits (INTCPS/PRCM, shaped by the actual poll as the 9210 ready-bits table was).
 2. First trace (`-d unimp`): which PRCM/INTCPS registers the early firmware polls. Model the
    INTCPS (the minimum the kernel needs to run with interrupts) and the polled PRCM
    clock/reset status bits, as the 9210's `nokia9210_ready[]` table was built.
