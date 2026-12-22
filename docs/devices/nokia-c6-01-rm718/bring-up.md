@@ -84,6 +84,14 @@ helper's region (0x15c0+) and a CI-side scan of the image for a walk head reachi
 window). The words at 0x1adc..0x1aff are elided by objdump itself (`...` in the disassembly);
 the hexdump now covers them too.
 
+Install-slice follow-up (run 51141361685) [V disasm/scan]: the elided words at 0x1adc..0x1aff
+are zero padding. The page-table builder at 0x167c runtime-allocates the L1 table (helper
+0xdc4 → `[sl+12]`, memset via 0xd40) and L2 tables, then installs descriptors — so what VA
+0xEB000000 points at is decided by install callers in 0x16c0..0x1a00 (next slices). The first
+image scan found **no** walk head reaching tag 4 with `sl` in the guessed 0x30000000 window;
+rescanning unfiltered (every tag-4-reaching head, ranked by tags 22/13/10/0 reachability) to
+separate a wrong `sl` window from a list built at runtime.
+
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no
