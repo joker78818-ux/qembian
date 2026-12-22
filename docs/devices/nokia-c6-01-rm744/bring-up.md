@@ -1,0 +1,62 @@
+# Nokia C6-01 (RM-744) bring-up
+
+Nokia C6-01 (RM-744): **Symbian^3** (PR1.0 at launch; Anna/Belle upgrades exist), EKA2, on a
+**TI OMAP3430** (ARM Cortex-A8). 360x640 AMOLED capacitive-touch display, slide-out full QWERTY,
+256 MB RAM. It is the Symbian^3 sibling of the C6-00 (RM-612, S60 5th, ARM1136/RAPIDO — a
+different platform; do not confuse the two).
+
+Unlike the EKA1 boards (no public datasheet, modelled from the phone's own code), the OMAP3430
+has a published TRM, so the peripheral bases below are documented values, not guesses.
+
+Marks: **[TRM]** from the TI OMAP3430 TRM, **[I]** inferred/unverified, **[V]** verified in
+firmware or a run.
+
+## State
+
+**Scaffold only** (first step, `-M nokiac6`, `src/qemu-ngage/hw/arm/nokiac6.c`): Cortex-A8 CPU,
+256 MB SDRAM at the SDRC base, a raw core image loaded there with a configurable entry point,
+and the UART3 console (a real 16550a). Every other address falls into logging stand-ins in the
+9210 idiom (`nokiac6.unmodelled` over the whole space, named blocks layered above): accesses
+are logged once per word (`-d unimp`), written values are kept. The next device to model is
+chosen from that trace.
+
+Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
+PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry, SDRC timing, DSS
+(display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no
+display output: bring-up is serial-log driven until the DSS is modelled.
+
+    scripts/build-qemu-ngage.sh            # builds qemu-system-arm with -M nokiac6
+    qemu-system-arm -M nokiac6,rom=FILE[,entry=ADDR] -serial stdio -d unimp -D c6.log
+
+`rom=FILE` is a raw EKA2 core image, loaded at SDRAM base 0x80000000; `entry=` (default
+0x80000000) is where the reset PC starts [I: the image layout and entry offset are to be
+confirmed from a real RM-744 image — the first trace will show whether the assumption holds].
+
+## Memory map (OMAP3430)
+
+| Address | Block | State |
+|---|---|---|
+| 0x80000000 | SDRAM CS0, 256 MB | model: RAM + the `rom=` image [TRM base; size from the phone's spec] |
+| 0x4806a000 | UART3 (debug console) | model: 16550a mmio, regshift 2 [TRM] |
+| 0x48200000 | INTCPS interrupt controller | logger `nokiac6.intcps` [TRM] |
+| 0x48000000-0x49ffffff | L4 core/peripheral interconnects (PRCM, GPIO, I2C1-3, McSPI, MMC1-3, USB, DSS/DISPC, mailbox, timers) | logger `nokiac6.l4` [TRM] |
+| 0x6d000000 / 0x6e000000 | SDRC / GPMC | logger `nokiac6.emif` [TRM] |
+| everything else | — | logger `nokiac6.unmodelled` (9210 idiom) |
+
+## Next steps (evidence-driven, in order)
+
+1. Get a real RM-744 core image, confirm the load address and entry point from its header (and
+   how the phone's bootloader hands over to it); record the file and its SHA-256 here.
+2. First trace (`-d unimp`): which PRCM/INTCPS registers the early firmware polls. Model the
+   INTCPS (the minimum the kernel needs to run with interrupts) and the polled PRCM
+   clock/reset status bits, as the 9210's `nokia9210_ready[]` table was built.
+3. UART3 output from the bootloader/kernel as the progress signal; then the GPMC flash window
+   the core image is read from, and the MMC (user data) region.
+4. DSS/display last: until then the phone is headless by design, as the 9210 was on its first
+   traces.
+
+## Android
+
+The Android app (`android-9210/`) is 9210-specific and unchanged. A C6-01 app would be a
+separate shell app once the board reaches a screen; the AAudio backend and QMP screendump
+plumbing carry over.

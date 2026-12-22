@@ -1,0 +1,43 @@
+"""Checks on the Nokia C6-01 board (-M nokiac6: src/qemu-ngage/hw/arm/nokiac6.c) that need no
+emulator run. The board is a bring-up scaffold (docs/devices/nokia-c6-01-rm744/bring-up.md):
+Cortex-A8 + SDRAM + core-image load + the UART3 console, everything else a logging stand-in
+in the 9210 idiom, so the next modelled device comes from a firmware trace.
+
+Run: python3 tests/nokiac6_board_test.py
+"""
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+BOARD = REPO / 'src/qemu-ngage/hw/arm/nokiac6.c'
+
+
+class Machine(unittest.TestCase):
+    def test_registered(self):
+        s = BOARD.read_text()
+        self.assertIn('MACHINE_TYPE_NAME("nokiac6")', s)
+        self.assertIn('ARM_CPU_TYPE_NAME("cortex-a8")', s)
+        self.assertIn('256 * MiB', s)
+
+    def test_memory_map(self):
+        """OMAP3430 TRM bases: SDRC CS0, UART3, INTCPS"""
+        s = BOARD.read_text()
+        self.assertIn('#define C6_SDRAM_BASE   0x80000000u', s)
+        self.assertIn('#define C6_UART3_BASE   0x4806a000u', s)
+        self.assertIn('#define C6_INTCPS_BASE  0x48200000u', s)
+
+    def test_console_and_image_load(self):
+        s = BOARD.read_text()
+        self.assertIn('serial_mm_init(sys, C6_UART3_BASE, 2,', s)
+        self.assertIn('"rom"', s)
+        self.assertIn('"entry"', s)
+
+    def test_built_by_both_scripts(self):
+        for script in ('scripts/build-qemu-ngage.sh', 'android-9210/native/build.sh'):
+            b = (REPO / script).read_text()
+            self.assertIn('nokiac6*.[ch]', b, script)
+            self.assertIn('nokiac6*.c', b, script)
+
+
+if __name__ == '__main__':
+    unittest.main()
