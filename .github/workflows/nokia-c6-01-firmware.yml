@@ -271,16 +271,20 @@ jobs:
               echo "::warning title=$1::$msg"
             fi
           }
-          sed -n '/^ *18e0:/,/^ *1a00:/p' work/disasm-arm.txt > work/slice-i.txt
-          emit "RM-718 XIP install wrapper, ARM disassembly (image+0x18e0..0x1a00)" work/slice-i.txt
-          sed -n '/^ *200:/,/^ *340:/p' work/disasm-arm.txt > work/slice-j.txt
-          emit "RM-718 stub entry region, ARM disassembly (image+0x200..0x340)" work/slice-j.txt
           sed -n '/^ *980:/,/^ *a80:/p' work/disasm-arm.txt > work/slice-k.txt
           emit "RM-718 MMU setup entry, ARM disassembly (image+0x980..0xa80)" work/slice-k.txt
           sed -n '/^ *a80:/,/^ *b80:/p' work/disasm-arm.txt > work/slice-l.txt
           emit "RM-718 MMU setup DACR/SCTLR, ARM disassembly (image+0xa80..0xb80)" work/slice-l.txt
           sed -n '/^ *b80:/,/^ *c80:/p' work/disasm-arm.txt > work/slice-m.txt
           emit "RM-718 MMU setup TTBR, ARM disassembly (image+0xb80..0xc80)" work/slice-m.txt
+          sed -n '/^ *c80:/,/^ *d80:/p' work/disasm-arm.txt > work/slice-n.txt
+          emit "RM-718 table builder 0xcf4, ARM disassembly (image+0xc80..0xd80)" work/slice-n.txt
+          sed -n '/^ *d80:/,/^ *e80:/p' work/disasm-arm.txt > work/slice-o.txt
+          emit "RM-718 config helpers, ARM disassembly (image+0xd80..0xe80)" work/slice-o.txt
+          sed -n '/^ *e80:/,/^ *f80:/p' work/disasm-arm.txt > work/slice-p.txt
+          emit "RM-718 XIP helpers 2, ARM disassembly (image+0xe80..0xf80)" work/slice-p.txt
+          sed -n '/^ *f80:/,/^ *1000:/p' work/disasm-arm.txt > work/slice-p2.txt
+          emit "RM-718 XIP helpers 3, ARM disassembly (image+0xf80..0x1000)" work/slice-p2.txt
           python3 - <<'PY' > work/hexdump.txt
           data = open('work/core.bin', 'rb').read()
           for base in (0x0, 0x700, 0x1ad0):

@@ -115,6 +115,19 @@ reset state that path evidently skips/short-circuits (next slices: 0x980..0xc80)
 real head must be ranked by `sl` plausibility (0x30000000 window pre-rebase, or 0xF0000000
 post-rebase) — scan v4, plus wider tag-3 pointer bases.
 
+MMU-setup slices (run 51145994694) [V disasm/scan]: scan v4 found **0 sl-plausible heads** among
+2555 tag-4-reaching offsets — the list is not verbatim in core.bin; it is built at runtime.
+Helper 0x980 (called from 0x1b18 before the walk) masks IRQs, invalidates TLBs, calls the
+builder 0xcf4 with a ROM config struct at image+0x24cc, then writes PRRR/NMRR (values from
+helper 0xd84 indexed into that struct), SCTLR (`(old & ~d84(0)) | d84(1|fallback 0x3005107a)`,
+bit0=0 → MMU stays off), DACR=1. A separate TTBR function (0xbdc) sets TTBR0/TTBR1 =
+`[sl+12]|d84(8)`, TTBCR=1, and calls 0xcf4 again with all registers saved. In QEMU none of
+0xcf4's table writes appear in the trace: leading theory — reset `sl=0`, so context-relative
+writes land in the PA-0 ROM window (dropped, silent) and the builder cleanly skips. On hardware
+the X-loader hands over a valid `sl` (context struct) and the same code builds tables and the
+list. Next: read 0xcf4/0xd84/0xdb4 (0xc80..0x1000), then model the handoff state (sl + zeroed
+context RAM) so the stub builds its own tables in QEMU as on hardware.
+
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no
