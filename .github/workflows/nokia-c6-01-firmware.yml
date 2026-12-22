@@ -251,8 +251,8 @@ jobs:
           emit "RM-718 stub entry code, ARM disassembly (image+0x1000..0x1140)" work/slice-e.txt
           sed -n '/^ *1d28:/,/^ *1e40:/p' work/disasm-arm.txt > work/slice-f.txt
           emit "RM-718 copy helper + panic loop, ARM disassembly (image+0x1d28..0x1e40)" work/slice-f.txt
-          sed -n '/^ *16c0:/,/^ *1800:/p' work/disasm-arm.txt > work/slice-g.txt
-          emit "RM-718 page-table builder installs, ARM disassembly (image+0x16c0..0x1800)" work/slice-g.txt
+          sed -n '/^ *12f0:/,/^ *13f0:/p' work/disasm-arm.txt > work/slice-g.txt
+          emit "RM-718 copy helpers 0x130c/0x136c, ARM disassembly (image+0x12f0..0x13f0)" work/slice-g.txt
           sed -n '/^ *1800:/,/^ *18e0:/p' work/disasm-arm.txt > work/slice-h.txt
           emit "RM-718 XIP helpers, ARM disassembly (image+0x1800..0x18e0)" work/slice-h.txt
           true
@@ -277,8 +277,8 @@ jobs:
           emit "RM-718 stub entry path 2, ARM disassembly (image+0x440..0x540)" work/slice-s2.txt
           sed -n '/^ *540:/,/^ *640:/p' work/disasm-arm.txt > work/slice-s3.txt
           emit "RM-718 stub entry path 3, ARM disassembly (image+0x540..0x640)" work/slice-s3.txt
-          sed -n '/^ *24c0:/,/^ *25c0:/p' work/disasm-arm.txt > work/slice-s4.txt
-          emit "RM-718 dc4 T[7]/T[8] helpers, ARM disassembly (image+0x24c0..0x25c0)" work/slice-s4.txt
+          sed -n '/^ *25a0:/,/^ *26a0:/p' work/disasm-arm.txt > work/slice-s4.txt
+          emit "RM-718 dc4 T[8] tail + cache dispatcher, ARM disassembly (image+0x25a0..0x26a0)" work/slice-s4.txt
           sed -n '/^ *740:/,/^ *840:/p' work/disasm-arm.txt > work/slice-s5.txt
           emit "RM-718 stub entry path 5, ARM disassembly (image+0x740..0x840)" work/slice-s5.txt
           sed -n '/^ *840:/,/^ *980:/p' work/disasm-arm.txt > work/slice-s6.txt
@@ -442,11 +442,11 @@ jobs:
                   f.write('first distinct accesses:\n')
                   for ln in first:
                       f.write('  %s\n' % ln)
-                  f.write('top PCs (sampler):\n')
-                  for pc, v in spcs.most_common(10):
-                      f.write('  pc=%s %d\n' % (pc, v))
                   f.write('top PCs (unmodelled):\n')
                   for pc, v in pcs.most_common(10):
+                      f.write('  pc=%s %d\n' % (pc, v))
+                  f.write('top PCs (sampler):\n')
+                  for pc, v in spcs.most_common(10):
                       f.write('  pc=%s %d\n' % (pc, v))
                   f.write('last lines:\n')
                   for ln in tail[-5:]:
@@ -487,9 +487,9 @@ jobs:
           if [ -f work/boot-summary.txt ]; then
             INFO=$( { head -n 1 work/boot-summary.txt;
                       awk '/^by logger:/{f=1;next} /^first distinct/{f=0} f' work/boot-summary.txt | head -n 4;
-                      awk '/^first distinct accesses:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 64;
-                      awk '/^top PCs \(sampler\):/{f=1;next} /^top PCs \(unmodelled\):/{f=0} f' work/boot-summary.txt | head -n 5;
-                      awk '/^top PCs \(unmodelled\):/{f=1;next} /^last lines:/{f=0} f' work/boot-summary.txt | head -n 5; } \
+                      awk '/^first distinct accesses:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 56;
+                      awk '/^top PCs \(unmodelled\):/{f=1;next} /^top PCs \(sampler\):/{f=0} f' work/boot-summary.txt | head -n 5;
+                      awk '/^top PCs \(sampler\):/{f=1;next} /^last lines:/{f=0} f' work/boot-summary.txt | head -n 5; } \
                      | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}' )
             if [ -n "$INFO" ]; then
               echo "::warning title=RM-718 boot trace (full summary in the bundle artifact)::$INFO"
