@@ -176,7 +176,7 @@ class MainActivity : Activity() {
     }
 
     private fun immersive() {
-        window.insetsController?.let {
+        window.decorView.windowInsetsController?.let {
             it.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
             it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }

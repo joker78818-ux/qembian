@@ -89,14 +89,29 @@ jobs:
 
       - name: JVM unit tests and lint (android-9210)
         working-directory: android-9210
-        run: ./gradlew --stacktrace testDebugUnitTest lintDebug
+        run: |
+          set +e
+          ./gradlew --stacktrace testDebugUnitTest lintDebug > ../gradle-unit.log 2>&1
+          rc=$?
+          tail -n 60 ../gradle-unit.log
+          if [ "$rc" -ne 0 ]; then
+            errs=$(grep -E '^e: |error:|FAILURE:' ../gradle-unit.log | head -n 30 | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            if [ -n "$errs" ]; then
+              echo "::error title=Gradle errors::$errs"
+            fi
+            tailmsg=$(tail -n 30 ../gradle-unit.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=Unit tests/lint failed::$tailmsg"
+          fi
+          exit $rc
 
       - name: Upload lint and test reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: android-9210-reports
-          path: android-9210/app/build/reports/
+          path: |
+            android-9210/app/build/reports/
+            gradle-unit.log
           if-no-files-found: ignore
           retention-days: 7
 
@@ -179,6 +194,10 @@ jobs:
           rc=$?
           tail -n 60 ../gradle-9210.log
           if [ "$rc" -ne 0 ]; then
+            errs=$(grep -E '^e: |error:|FAILURE:' ../gradle-9210.log | head -n 30 | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            if [ -n "$errs" ]; then
+              echo "::error title=Gradle errors::$errs"
+            fi
             tailmsg=$(tail -n 30 ../gradle-9210.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
             echo "::error title=Gradle build failed::$tailmsg"
           fi
