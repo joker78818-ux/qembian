@@ -223,6 +223,32 @@ static void nokiac6_init(MachineState *machine)
     memcpy(memory_region_get_ram_ptr(ctx), rom + 0x1000, 0x3000);
     memory_region_add_subregion_overlap(sys, 0x1000, ctx, 1);
     /*
+     * Traced window over the region-pair tables the entry path builds at [sl+24]
+     * (VA 0x31e4) and [sl+20] (VA 0x32e4): the path's tail jump at image+0x940
+     * loads its target word from [fp+16] in this span and currently jumps to VA 8
+     * (sampler lr=8 at the panic spin, run 51175747401). Route the span through
+     * the logging stand-in, preloaded with the image words the RAM overlay would
+     * have initialized it with, to name who writes that word.
+     */
+    {
+        C6Unknown *tr = g_new0(C6Unknown, 1);
+        hwaddr a;
+
+        tr->base = 0x31e0;
+        tr->name = "nokiac6.trace";
+        tr->mem = g_hash_table_new(g_direct_hash, g_direct_equal);
+        tr->seen = g_hash_table_new(g_direct_hash, g_direct_equal);
+        for (a = 0x31e0; a < 0x3300; a += 4) {
+            uint32_t w;
+
+            memcpy(&w, rom + a, 4);
+            g_hash_table_insert(tr->mem, GUINT_TO_POINTER((guint)(a - 0x31e0)),
+                                GUINT_TO_POINTER(w));
+        }
+        memory_region_init_io(&tr->mr, NULL, &c6_unknown_ops, tr, "nokiac6.trace", 0x120);
+        memory_region_add_subregion_overlap(sys, 0x31e0, &tr->mr, 2);
+    }
+    /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at
      * image+0x1b0c walks a tagged linked list at VA 0xEB000778 (walk at 0x1dbc; head is the
      * stamped image word 2) with the MMU still off, so VA = PA here. On the phone the

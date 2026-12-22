@@ -58,6 +58,7 @@ class Machine(unittest.TestCase):
         self.assertIn('memory_region_init_rom(flash, NULL, "nokiac6.flash", len, &error_fatal)', s)
         self.assertNotIn('memory_region_init_ram(flash', s)
         self.assertIn('"nokiac6.context"', s)
+        self.assertIn('"nokiac6.trace"', s)  # [fp+16] tail-jump word is traced
         self.assertIn('memory_region_add_subregion_overlap(sys, 0x1000, ctx, 1);', s)
 
     def test_xloader_list(self):
