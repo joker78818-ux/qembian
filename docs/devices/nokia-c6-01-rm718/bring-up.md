@@ -182,6 +182,13 @@ the trace distil widens to 56 first-distinct accesses plus the top-5 PCs (sample
 from the distinct list). Evidence slices now include the T[1]/T[3] region-table builders,
 the T[2]/T[4]/T[6] dc4 helpers, and the literal pool at +0x1e00.
 
+Panic located (run 51156531317) [V run]: the sampler's top PC is 0x1ad8 (239 samples) — boot
+reaches the panic self-loop and stays there. The panic caller is the next datum: the sampler
+now also reports `lr` at the spin (the distil captures the first panic sample into the
+first-distinct list), the disassembly window widens to image+0x2900 (the T[1] tail and the
+T[2]/T[4]/T[6] helpers sat past the old +0x2000 cut, which silently truncated their slices),
+and the hexdump rotates to the TRomHeader fields at +0x80 (the 0x10b0/0xf4c arguments).
+
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no

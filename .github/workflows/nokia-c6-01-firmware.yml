@@ -223,11 +223,11 @@ jobs:
       # at most 9 per step): all CP15 accesses (MMU setup), the setup slice
       # computing the vector words, the 0x1cd8 helper body, and the called
       # routines. Never fails the job.
-      - name: Disassemble the early XIP code (image+0x0..0x2000)
+      - name: Disassemble the early XIP code (image+0x0..0x2900)
         run: |
           set +e
           mkdir -p work
-          dd if=work/core.bin of=work/slice.bin bs=1 skip=0 count=8192 status=none 2>>firmware.log
+          dd if=work/core.bin of=work/slice.bin bs=1 skip=0 count=10496 status=none 2>>firmware.log
           arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 work/slice.bin > work/disasm-arm.txt 2>>firmware.log
           arm-none-eabi-objdump -D -b binary -m arm -M force-thumb --adjust-vma=0 work/slice.bin > work/disasm-thumb.txt 2>>firmware.log
           emit() { # $1 = annotation title, $2 = file holding the lines
@@ -249,8 +249,8 @@ jobs:
           emit "RM-718 region-table builders (dc4 T[1]/T[3]), ARM disassembly (image+0x1f90..0x2070)" work/slice-d.txt
           sed -n '/^ *1000:/,/^ *1140:/p' work/disasm-arm.txt > work/slice-e.txt
           emit "RM-718 stub entry code, ARM disassembly (image+0x1000..0x1140)" work/slice-e.txt
-          sed -n '/^ *15c0:/,/^ *16c0:/p' work/disasm-arm.txt > work/slice-f.txt
-          emit "RM-718 page-table install helper tail, ARM disassembly (image+0x15c0..0x16c0)" work/slice-f.txt
+          sed -n '/^ *1d28:/,/^ *1e40:/p' work/disasm-arm.txt > work/slice-f.txt
+          emit "RM-718 copy helper + panic loop, ARM disassembly (image+0x1d28..0x1e40)" work/slice-f.txt
           sed -n '/^ *16c0:/,/^ *1800:/p' work/disasm-arm.txt > work/slice-g.txt
           emit "RM-718 page-table builder installs, ARM disassembly (image+0x16c0..0x1800)" work/slice-g.txt
           sed -n '/^ *1800:/,/^ *18e0:/p' work/disasm-arm.txt > work/slice-h.txt
@@ -293,10 +293,10 @@ jobs:
           with open('work/hexdump.txt', 'w') as out:
               dump(out, 0x2400, 0x500)
           with open('work/hexdump2.txt', 'w') as out:
-              dump(out, 0x1e00, 0x80)
+              dump(out, 0x80, 0xd0)
           PY
           emit "RM-718 image words at +0x2400..+0x2900 (config struct, dc4 table, region pairs)" work/hexdump.txt
-          emit "RM-718 image words at +0x1e00..+0x1e80 (literal pool incl. helper args at +0x1e40/+0x1e44)" work/hexdump2.txt
+          emit "RM-718 image words at +0x80..+0x150 (TRomHeader fields: 0x10b0/0xf4c args)" work/hexdump2.txt
           # Locate the tagged list the 0x1dbc walk dereferences at VA 0xeb000778: scan the image
           # for heads from which walk(tag=4) succeeds (deep chains allowed), rank by whether the
           # tag-4 node's fields look like pointers, then by whether the derived context base
@@ -425,8 +425,8 @@ jobs:
                           logger, rw, addr, _sz, _val, pc = m.groups()
                           by_logger[logger] += 1
                           pcs[pc] += 1
-                          if logger != 'nokiac6.pcsample' and len(first) < 56:
-                              key = (logger, rw, addr)
+                          if (logger == 'nokiac6.pcsample' and pc == '00001ad8') or (logger != 'nokiac6.pcsample' and len(first) < 56):
+                              key = (logger, rw, addr, pc)
                               if key not in seen:
                                   seen.add(key)
                                   first.append(line)
