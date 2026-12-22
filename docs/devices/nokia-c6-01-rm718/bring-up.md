@@ -38,6 +38,13 @@ Third trace (run 51129980969, ROM window) [V run]: **51 logged accesses in 60 s*
 installation-shaped); top pc `0x1dc0` x32. Hypothesis: exception vectors/patching proceeded
 and the CPU now spins polling a status bit our loggers return as 0 (the per-word cap hides the
 loop after 16 hits per word).
+Trace 4 (same 51 accesses, read in full via the annotation) [V run 51131223493]: branch-
+instruction writes building a vector table at VA 0x30003800 (slots +0x10..+0x1c = `b`/`bl` to
+0x300052c8/0x30005600), a descriptor table at 0x30003ed0.. (pointers 0x30003810, 0x800001d3,
+0x1cec...), `W 20033344 = 1`, then a spin at pc 0x1dc0 reading PA 0xeb000778/0xeb00077c — the
+very `bl` encodings just written, now dereferenced as pointers (16 hits each = logger cap).
+No peripheral access yet. The workflow now also disassembles image+0x1000..0x2000 (ARM+Thumb
+into the bundle, ARM excerpt annotated) to pin the spin's semantics before modelling anything.
 
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
@@ -87,7 +94,9 @@ confirmed from a real RM-718 image — the first trace will show whether the ass
 1. ~~Confirm the load address/entry~~ / ~~ROM vs alias~~ (done, traces 1-3 in State): the
    image is a ROM region at GPMC CS0. Read the poll target out of the latest trace's first
    distinct accesses (the workflow annotation lists up to 40) and model that block's status
-   bits (INTCPS/PRCM, shaped by the actual poll as the 9210 ready-bits table was).
+   bits (INTCPS/PRCM, shaped by the actual poll as the 9210 ready-bits table was). If the spin
+   turns out to be a VA->PA artefact of the missing early page tables, modelling those (or the
+   minimal window they point at) comes first.
 2. First trace (`-d unimp`): which PRCM/INTCPS registers the early firmware polls. Model the
    INTCPS (the minimum the kernel needs to run with interrupts) and the polled PRCM
    clock/reset status bits, as the 9210's `nokia9210_ready[]` table was built.

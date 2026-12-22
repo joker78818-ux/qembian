@@ -87,7 +87,7 @@ jobs:
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc ninja-build curl patch xz-utils libglib2.0-dev libpixman-1-dev
+          sudo apt-get install -y --no-install-recommends gcc ninja-build curl patch xz-utils libglib2.0-dev libpixman-1-dev binutils-arm-none-eabi
           sudo python3 -m pip install --break-system-packages 'meson>=1.5,<1.9'
           meson --version
           ninja --version
@@ -215,6 +215,23 @@ jobs:
             echo "::error title=Core extraction failed::see firmware.log (partition listing above)"
           fi
           exit $rc
+
+      # Best-effort evidence: disassemble the early XIP code the trace pointed
+      # at (image+0x1000..0x2000; PCs are physical there, hence --adjust-vma).
+      # Full ARM+Thumb views go into the bundle; the ARM view of the traced
+      # region is emitted as a check annotation. Never fails the job.
+      - name: Disassemble the early XIP code (image+0x1000..0x2000)
+        run: |
+          set +e
+          mkdir -p work
+          dd if=work/core.bin of=work/slice.bin bs=1 skip=4096 count=4096 status=none 2>>firmware.log
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0x1000 work/slice.bin > work/disasm-arm.txt 2>>firmware.log
+          arm-none-eabi-objdump -D -b binary -m arm -M force-thumb --adjust-vma=0x1000 work/slice.bin > work/disasm-thumb.txt 2>>firmware.log
+          DIS=$(grep -E '^ +1[b-e][0-9a-f]{2}:' work/disasm-arm.txt | head -n 60 | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+          if [ -n "$DIS" ]; then
+            echo "::warning title=RM-718 early XIP code, ARM disassembly (image+0x1b00..0x1e40; thumb view in bundle)::$DIS"
+          fi
+          true
 
       - name: Smoke-boot on -M nokiac6 (bounded)
         run: |
@@ -354,7 +371,8 @@ jobs:
           python3 - <<'PY' >> firmware.log 2>&1
           import hashlib, os, zipfile
           files = ['work/core.bin', 'work/core-info.txt', 'work/boot.log',
-                   'work/boot-summary.txt', 'work/serial.log', 'work/serial-summary.txt',
+                   'work/boot-summary.txt', 'work/disasm-arm.txt', 'work/disasm-thumb.txt',
+                   'work/serial.log', 'work/serial-summary.txt',
                    'work/qemu-stdout.log', 'firmware.log']
           out = 'nokia-c6-01-rm718-bundle.zip'
           with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
