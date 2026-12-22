@@ -39,6 +39,7 @@ class Machine(unittest.TestCase):
         self.assertIn('3d6a82d4eb80f2c2a0731e20d2a334fbf9838736', wf)
         self.assertIn('scripts/build-qemu-ngage.sh', wf)
         self.assertIn('-M nokiac6,rom=', wf)
+        self.assertIn('boot-summary.txt', wf)   # the raw trace is distilled+trimmed (896 MB on the first run)
 
     def test_built_by_both_scripts(self):
         for script in ('scripts/build-qemu-ngage.sh', 'android-9210/native/build.sh'):

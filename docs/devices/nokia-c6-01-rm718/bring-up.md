@@ -37,7 +37,11 @@ RM-718 core firmware — archive.org item `C0_00`, `RM718/RM-718_111.040.1511_79
 extracts the SOS core partition with the repo's own `tools/fiasco.py` + `tools/fw/identity.py`,
 builds the desktop QEMU, and smoke-boots the image on `-M nokiac6` for a bounded time. The run's
 `nokia-c6-01-rm718-bundle` artifact (`core.bin`, the `-d unimp` boot trace, the UART3 serial log)
-is the evidence the next modelling step is chosen from. Local equivalent:
+is the evidence the next modelling step is chosen from. The first run's raw 60 s trace was 896 MB
+(the firmware runs through unmapped space on the scaffold, touching millions of distinct words),
+so the workflow also distils `boot-summary.txt` (per-block counts, first distinct accesses, top
+PCs, last lines) and trims the packaged `boot.log` to its first 20000 + last 5000 lines; the raw
+line/byte counts stay in `firmware.log`. Local equivalent:
 
     curl -O https://archive.org/download/C0_00/RM718/RM-718_111.040.1511_79u_prd.core.fpsx
     # verify the SHA-1 above; extract SOS+CORE/SOS*CORE as the workflow does

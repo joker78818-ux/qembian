@@ -6,7 +6,9 @@
 #
 # At scaffold stage the boot log is the deliverable: it shows which OMAP3430
 # blocks the firmware touches first (docs/devices/nokia-c6-01-rm718/bring-up.md).
-# The extracted core image and the logs are uploaded as short-lived artifacts.
+# The extracted core image and the logs are uploaded as short-lived artifacts
+# (the raw trace can reach ~1 GB in a minute on the scaffold board, so it is
+# distilled to boot-summary.txt and trimmed to head+tail before packaging).
 #
 # No firmware is committed to the repository: it is fetched at run time from the
 # public archive, SHA-1 pinned below and verified. Run manually
@@ -244,8 +246,94 @@ jobs:
           {
             echo "qemu exit: $rc (124 = still running at timeout)"
             wc -l work/boot.log work/serial.log work/qemu-stdout.log
+            stat -c '%n %s bytes' work/boot.log work/serial.log
           } >> firmware.log 2>&1
           tail -n 60 firmware.log
+
+      # On the scaffold board the firmware runs through unmapped space, so a
+      # 60 s -d unimp trace can be ~1 GB (first run: 896 MB). Distill it to a
+      # compact summary (per-logger counts, first distinct accesses, top PCs)
+      # and trim the packaged logs to head+tail; raw counts stay in firmware.log.
+      - name: Summarize and trim the boot trace
+        run: |
+          set +e
+          python3 -I - >> firmware.log 2>&1 <<'PY'
+          import collections, os, re, sys
+
+          LINE = re.compile(r'^(nokiac6[\w.]*): ([RW]) ([0-9a-f]+) (\d+) ([0-9a-f]+) pc=([0-9a-f]+)')
+
+          def summarize(path, out_path, head_keep, tail_keep):
+              total = size = 0
+              by_logger = collections.Counter()
+              pcs = collections.Counter()
+              first, seen, head = [], set(), []
+              tail = collections.deque(maxlen=tail_keep)
+              with open(path, 'rb') as f:
+                  for raw in f:
+                      total += 1
+                      size += len(raw)
+                      line = raw.decode('latin1').rstrip('\n')
+                      if len(head) < head_keep:
+                          head.append(line)
+                      tail.append(line)
+                      m = LINE.match(line)
+                      if m:
+                          logger, rw, addr, _sz, _val, pc = m.groups()
+                          by_logger[logger] += 1
+                          pcs[pc] += 1
+                          if len(first) < 40:
+                              key = (logger, rw, addr)
+                              if key not in seen:
+                                  seen.add(key)
+                                  first.append(line)
+                      else:
+                          by_logger['(other QEMU unimp)'] += 1
+              tail = list(tail)
+              with open(out_path, 'w') as f:
+                  f.write('%s: %d lines, %d bytes\n' % (os.path.basename(path), total, size))
+                  f.write('by logger:\n')
+                  for k, v in by_logger.most_common():
+                      f.write('  %-24s %d\n' % (k, v))
+                  f.write('first distinct accesses:\n')
+                  for ln in first:
+                      f.write('  %s\n' % ln)
+                  f.write('top PCs:\n')
+                  for pc, v in pcs.most_common(10):
+                      f.write('  pc=%s %d\n' % (pc, v))
+                  f.write('last lines:\n')
+                  for ln in tail[-5:]:
+                      f.write('  %s\n' % ln)
+              return total, size, head, tail
+
+          def trim(path, head, tail, total):
+              omitted = total - len(head) - len(tail)
+              if omitted <= 0:
+                  return
+              tmp = path + '.trim'
+              with open(tmp, 'w') as f:
+                  for ln in head:
+                      f.write(ln + '\n')
+                  f.write('(trimmed by the workflow: %d lines omitted here; see boot-summary.txt)\n' % omitted)
+                  for ln in tail:
+                      f.write(ln + '\n')
+              os.replace(tmp, path)
+
+          for path, hk, tk, out in (('work/boot.log', 20000, 5000, 'work/boot-summary.txt'),
+                                    ('work/serial.log', 10000, 5000, 'work/serial-summary.txt')):
+              if not os.path.exists(path) or os.path.getsize(path) == 0:
+                  print('%s: absent/empty, skipped' % path)
+                  continue
+              total, size, head, tail = summarize(path, out, hk, tk)
+              trim(path, head, tail, total)
+              print('%s: %d lines, %d bytes -> %s, trimmed log keeps %d lines'
+                    % (path, total, size, out, len(head) + len(tail)))
+          PY
+          rc=$?
+          tail -n 60 firmware.log
+          if [ $rc -ne 0 ]; then
+            echo "::error title=Trace summarization failed::python step exited $rc (see firmware.log)"
+          fi
+          exit $rc
 
       - name: Package the bundle and summarize
         run: |
@@ -253,7 +341,8 @@ jobs:
           python3 - <<'PY' >> firmware.log 2>&1
           import hashlib, os, zipfile
           files = ['work/core.bin', 'work/core-info.txt', 'work/boot.log',
-                   'work/serial.log', 'work/qemu-stdout.log', 'firmware.log']
+                   'work/boot-summary.txt', 'work/serial.log', 'work/serial-summary.txt',
+                   'work/qemu-stdout.log', 'firmware.log']
           out = 'nokia-c6-01-rm718-bundle.zip'
           with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
               for p in files:
@@ -277,6 +366,12 @@ jobs:
             echo
             echo '```'
             cat work/core-info.txt
+            echo '```'
+            echo
+            echo "Boot trace summary (raw counts in \`firmware.log\`; packaged boot.log is head+tail trimmed):"
+            echo
+            echo '```'
+            head -n 80 work/boot-summary.txt
             echo '```'
             echo
             echo "First boot-log lines:"
