@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 
@@ -43,14 +44,19 @@ class KeyboardView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
-        layoutCells()
-        for ((r, key) in cells) {
-            val pressed = key in downKeys ||
-                (key.kind == KeyKind.MODIFIER && latched(key.qcode))
-            canvas.drawRoundRect(r, 2 * gap, 2 * gap, if (pressed) keyDownPaint else keyPaint)
-            val ty = r.centerY() - (textPaint.fontMetrics.ascent + textPaint.descent()) / 2
-            canvas.drawText(key.label, r.centerX(), ty, textPaint)
+        // a throw here is on the UI thread and would take the app down: drawing must never crash
+        try {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
+            layoutCells()
+            for ((r, key) in cells) {
+                val pressed = key in downKeys ||
+                    (key.kind == KeyKind.MODIFIER && latched(key.qcode))
+                canvas.drawRoundRect(r, 2 * gap, 2 * gap, if (pressed) keyDownPaint else keyPaint)
+                val ty = r.centerY() - (textPaint.fontMetrics.ascent + textPaint.descent()) / 2
+                canvas.drawText(key.label, r.centerX(), ty, textPaint)
+            }
+        } catch (t: Throwable) {
+            Log.e("qembian9210", "drawing the keyboards failed", t)
         }
     }
 

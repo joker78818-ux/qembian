@@ -57,12 +57,18 @@ It runs weekly (Mondays, so a fresh bundle is always there; artifacts are kept 3
 demand: on GitHub, *Actions → Android 9210 firmware bundle → Run workflow* (tick the
 re-download box to bypass the cached zip). No firmware is committed to the repo; the workflow
 fetches it at run time. To import without a PC: download the artifact zip on the phone (GitHub
-sign-in needed), extract it, and move the `nokia9210/` folder into
-`Android/data/org.qembian.phone9210/files/bundles/` with your file manager — the app looks there
-(step 5). Some file managers cannot write to `Android/data/`; then take the step-4 route
-instead (download the artifact anywhere, unzip it into `build/android-9210/bundles/`, and
-`push_bundle.sh` puts it on the phone). Steps 3–5 below remain the manual path and explain what
-the workflow does for you.
+sign-in needed), keep it as the downloaded zip, and in the app tap **Import bundle zip…** on
+the no-bundle screen and pick that zip — the app unwraps the zip-in-zip itself (the artifact
+download contains `nokia9210-bundle.zip`) and puts the bundle in its own storage, so no
+file-manager move into `Android/data/` is needed. Manual placement also works: extract both
+zips and put the `nokia9210/` folder into
+`Android/data/org.qembian.phone9210/files/bundles/` so that
+`.../bundles/nokia9210/qemu-args.txt` exists with `rom/ROM.bin` beside it
+(the app searches a few nesting levels and both `files/` roots, lists where it looked on the
+no-bundle screen, and Retry re-checks without a restart). Some file managers cannot write to
+`Android/data/`; then take the step-4 route instead (download the artifact anywhere, unzip it
+into `build/android-9210/bundles/`, and `push_bundle.sh` puts it on the phone). Steps 3–5 below
+remain the manual path and explain what the workflow does for you.
 
 ### 3. Make the bundle
 
@@ -148,7 +154,8 @@ with the factory-fresh command above to reseed). The APK itself updates independ
 | `no EKA1 ROM header` from make_bundle.py | wrong file: a language `.13x`, a 9210i RAE-5 `.000`, or a corrupt download — re-check the SHA-1 (step 2), pick the `.130` main file |
 | `several .130 files …` | name the main file with `--main` (step 3) |
 | `is N bytes, not a 9210 DataFlash` | the `--flash-from` file is not a kept 9210 C: (must be 4,325,376 bytes); boot the desktop phone first so it creates a real one |
-| app shows "No Nokia 9210 bundle" | bundle not imported (step 4) or imported by a release (non-debuggable) build where `run-as` fails — install `assembleDebug` |
+| app shows "No Nokia 9210 bundle" | bundle not imported yet — use the screen's **Import bundle zip…** with the downloaded artifact zip (the reliable no-PC route), or imported by a release (non-debuggable) build where `run-as` fails — install `assembleDebug` and redo step 4; manual placement: `.../files/bundles/nokia9210/qemu-args.txt` with `rom/ROM.bin` beside it (the screen lists the paths it searched, logcat `qembian9210` shows the found path) |
+| app crashes right after importing / starting the phone | install the newest APK: the native library is now 16 KB-page aligned for recent phones, and every import/start failure is reported on the no-bundle screen's "Last problem" text instead of crashing (a crash during QEMU start leaves a marker the next launch explains — bundle path, ROM path/size, args); with a PC, `adb logcat -s qembian9210` has the stack traces |
 | long black screen on first start | normal: the DataFlash scan/format (minutes); watch logcat, don't kill the app |
 | wizard doesn't advance | OK is the drawn **OK** button (F1, top-left of the strip); a hardware keyboard's F1 works too |
 

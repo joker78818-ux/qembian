@@ -23,6 +23,9 @@
 #include <android/log.h>
 #include <pthread.h>
 #include <sys/resource.h>
+#include <signal.h>
+#include <unistd.h>
+#include <fcntl.h>
 
 #define TAG "qembian9210"
 
@@ -39,7 +42,59 @@ int shm_unlink(const char *name)
     return -1;
 }
 
-/* ---- QEMU's stderr and stdout into logcat (one line per message) */
+static int qemu_log_fd = -1;   /* QEMU's stderr target, and the signal marker's */
+
+/* last words before a native death: appended straight to the log fd (write() is
+   async-signal-safe), so the tail distinguishes "QEMU printed a fatal error and exited"
+   from a silent signal death — and from a SIGKILL (OOM), which leaves no marker at all */
+static void log_signal_handler(int sig, siginfo_t *info, void *uctx)
+{
+    (void)uctx;
+    if (qemu_log_fd >= 0) {
+        char msg[128];
+        const char *p1 = "\n=== qemu died from signal ";
+        size_t i = 0;
+        while (p1[i]) {
+            msg[i] = p1[i];
+            i++;
+        }
+        if (sig >= 10) {
+            msg[i++] = '0' + sig / 10;
+        }
+        msg[i++] = '0' + sig % 10;
+        const char *p2 = " at 0x";
+        while (*p2) {
+            msg[i++] = *p2++;
+        }
+        uintptr_t addr = info ? (uintptr_t)info->si_addr : 0;
+        for (int sh = 60; sh >= 0; sh -= 4) {
+            unsigned d = (addr >> sh) & 0xf;
+            msg[i++] = d < 10 ? '0' + d : 'a' + d - 10;
+        }
+        const char *p3 = " insn ";
+        while (*p3) {
+            msg[i++] = *p3++;
+        }
+        uint32_t insn = 0;
+        if (sig == SIGILL && addr) {   /* si_addr is the faulting instruction: safe to read */
+            insn = *(volatile uint32_t *)(uintptr_t)addr;
+        }
+        for (int sh = 28; sh >= 0; sh -= 4) {
+            unsigned d = (insn >> sh) & 0xf;
+            msg[i++] = d < 10 ? '0' + d : 'a' + d - 10;
+        }
+        const char *p4 = " ===\n";
+        while (*p4) {
+            msg[i++] = *p4++;
+        }
+        (void)!write(qemu_log_fd, msg, i);
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+    _exit(128 + sig);
+}
+
+/* ---- QEMU's stderr and stdout into logcat (one line per message) and a log file ---- */
 static void *log_pump(void *arg)
 {
     int fd = (int)(intptr_t)arg;
@@ -69,11 +124,39 @@ static void *log_pump(void *arg)
 
 static void log_redirect(void)
 {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = log_signal_handler;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGILL, &sa, NULL);
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+    sigaction(SIGABRT, &sa, NULL);
+    /* stderr straight into the log file (synchronous kernel writes): a pump thread racing
+       QEMU's exit(1) after a fast machine-init failure loses the contents — the fatal message
+       sat in an undrained pipe when the process died (2026-12-22: log file missing/empty) */
+    const char *path = getenv("QEMBIAN_QEMU_LOG");
+    char fallback[512];
+    if (!path) {
+        const char *home = getenv("HOME");
+        if (home && snprintf(fallback, sizeof(fallback), "%s/devices/nokia9210/qemu.log", home) < (int)sizeof(fallback)) {
+            path = fallback;
+        }
+    }
+    if (path) {
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
+        if (fd >= 0) {
+            if (fd != 2) {
+                dup2(fd, 2);
+                close(fd);
+            }
+            qemu_log_fd = 2;
+        }
+    }
     int p[2];
     pthread_t t;
     if (pipe(p) == 0) {
         dup2(p[1], 1);
-        dup2(p[1], 2);
         close(p[1]);
         setvbuf(stdout, NULL, _IOLBF, 0);
         setvbuf(stderr, NULL, _IONBF, 0);

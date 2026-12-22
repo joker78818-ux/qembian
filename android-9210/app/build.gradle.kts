@@ -6,6 +6,15 @@ plugins {
     id("com.android.application")
 }
 
+// stamp the source commit into the APK: the error screen shows it, so a screenshot names the
+// exact build (a stale artifact once cost a diagnosis cycle, 2026-12-22)
+val gitHash = try {
+    providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
+        .standardOutput.asText.get().trim()
+} catch (e: Exception) {
+    "unknown"
+}
+
 android {
     // a call above minSdk without a version check fails the release build (the hosted app's
     // WindowInsets bug, 2026-12-03); back is eaten on purpose (the phone's Esc), not a gesture bug
@@ -15,6 +24,7 @@ android {
     }
     namespace = "org.qembian.phone9210"
     compileSdk = 36
+    buildFeatures { buildConfig = true }
     ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "org.qembian.phone9210"
@@ -22,6 +32,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
+        buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
         ndk { abiFilters += "arm64-v8a" }   // libqemu-ngage.so is built for arm64-v8a only
     }
     buildTypes {
