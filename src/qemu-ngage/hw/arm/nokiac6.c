@@ -172,7 +172,7 @@ static void nokiac6_init(MachineState *machine)
 
     /* UART3 at 0x4806a000: a real 16550a, so firmware printk has somewhere to go.
      * Its IRQ is unconnected until the INTCPS is modelled. */
-    serial_mm_init(sys, C6_UART3_BASE, 2, qemu_allocate_irq(c6_uart_irq, NULL),
+    serial_mm_init(sys, C6_UART3_BASE, 2, qemu_allocate_irq(c6_uart_irq, NULL, 1),
                    115200, serial_hd(0), DEVICE_LITTLE_ENDIAN);
 }
 
