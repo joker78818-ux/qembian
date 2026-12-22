@@ -43,7 +43,7 @@ class Machine(unittest.TestCase):
         self.assertIn('-M nokiac6,rom=', wf)
         self.assertIn('boot-summary.txt', wf)   # the raw trace is distilled+trimmed (896 MB on the first run)
         self.assertIn('RM-718 boot trace (full summary in the bundle artifact)', wf)
-        self.assertIn('| head -n 40', wf)   # annotation lists the first distinct accesses, not just the first
+        self.assertIn('| head -n 32', wf)   # annotation lists the first distinct accesses, not just the first
         self.assertIn('pcsample=250', wf)   # PC sampler on: silent spins still show a top PC
         self.assertIn('arm-none-eabi-objdump', wf)
 
