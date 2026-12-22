@@ -260,6 +260,7 @@ static void nokiac6_init(MachineState *machine)
      */
     {
         uint32_t *ctxp = (uint32_t *)memory_region_get_ram_ptr(ctx);
+        uint32_t *ctxhip = (uint32_t *)memory_region_get_ram_ptr(ctxhi);
 
         ctxp[0x1054 / 4] = 0x80000000u;
         ctxp[0x1058 / 4] = 0x10000000u;
@@ -269,6 +270,20 @@ static void nokiac6_init(MachineState *machine)
         ctxp[0x1068 / 4] = 0;
         ctxp[0x106c / 4] = 0;
         ctxp[0x1070 / 4] = 0;
+        /*
+         * The terminator quad zeroes dc4 T[5] (image+0x2064) in the overlay,
+         * but the relocator calls dc4(5) as its fixup-loop finale (0x17cc,
+         * entry 0xffffffff) — entering the zeroed words faults boot #1 back
+         * to the stub [run 51188360541]. Relocate T[5]: copy it to overlay
+         * VA 0x2e00 and point dc4 table entry 5 (image+0x26d8) there in both
+         * the overlay and the mirror (dc4 reads via [sl+28] in whichever span
+         * is current; VA 0x2e00 resolves to the overlay pre-MMU and through
+         * the identity-mapped section 0 after TTBR). The reloc window's
+         * preloaded table gets the same patch where it is created below.
+         */
+        memcpy((uint8_t *)ctxp + 0x1e00, rom + 0x2064, 0x80);
+        ctxp[0x16d8 / 4] = 0x00002e00u;
+        ctxhip[0x16d8 / 4] = 0x00002e00u;
     }
     /*
      * Traced window over the mirror span at priority 2: every post-rebase
@@ -309,6 +324,8 @@ static void nokiac6_init(MachineState *machine)
     MemoryRegion *reloc = g_new(MemoryRegion, 1);
     memory_region_init_ram(reloc, NULL, "nokiac6.reloc", 0x10000, &error_fatal);
     memcpy(memory_region_get_ram_ptr(reloc), rom, 0x10000);
+    /* dc4 table[5] -> relocated T[5] copy (see the template patch above) */
+    ((uint32_t *)memory_region_get_ram_ptr(reloc))[0x26d8 / 4] = 0x00002e00u;
     memory_region_add_subregion_overlap(sys, 0xF0000000, reloc, 1);
     /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at
