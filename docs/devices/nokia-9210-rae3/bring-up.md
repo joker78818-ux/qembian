@@ -124,6 +124,14 @@ The 9210 names itself "EPOC" (in Unicode). Tests: `tests/nokia9210_ir_test.c`, `
 4. IrDA phone to phone: 9210 to an emulated 6600 stops at "Connecting…" (docs/research/rae3-irda.md "Phone to phone").
 3. The language area (device 8 below 0x24DE00 in the .13x files) is not loaded; the core ROM's English is used.
 
+Sound update (2026-12-22): the Android build has a QEMU AAudio audiodev backend
+(`android-9210/native/aaudioaudio.c`, built-in via build.sh's meson sed + qapi patch
+0002; `-audiodev aaudio` in the bundle args) and `rae3_api` word writes below +0x200
+are traced to stderr (the app's qemu.log) for protocol RE. Still missing is the DSP
+tone protocol itself: decode the tone messages from a trace, then sink them to PCM
+in `rae3_api` (the audiodev then plays them on the phone; desktop needs its own
+-audiodev such as wav).
+
 ## Nokia 9210i (RAE-5, firmware 6.00) on `-M nokia9210i`
 
 State (2026-11-26): **the Series 80 Desk**, from the phone's own unmodified ROM, on the 9210's board with three

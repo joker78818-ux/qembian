@@ -314,6 +314,20 @@ static uint64_t rae3_api_read(void *opaque, hwaddr a, unsigned size)
 
 static void rae3_api_write(void *opaque, hwaddr a, uint64_t v, unsigned size)
 {
+    /* audio RE trace (2026-12-22): word writes below the boot-loader code area are runtime
+       DSP messages (any tone request lands there) - log them, capped, so the protocol can be
+       read off a run; the halfword code uploads at +0x200 are skipped by the filter */
+    if (size == 4 && a < 0x200) {
+        static int rae3_api_trace_count;
+        if (rae3_api_trace_count < 2000) {
+            if (!rae3_api_trace_count) {
+                fprintf(stderr, "rae3-dspapi: word-write trace on\n");
+            }
+            rae3_api_trace_count++;
+            fprintf(stderr, "rae3-dspapi: [0x%03x] = 0x%08x\n",
+                    (unsigned int)a, (unsigned int)v);
+        }
+    }
     if (size == 4) {
         stl_le_p(rae3_api + a, v);
     } else if (size == 2) {
