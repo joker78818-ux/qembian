@@ -168,6 +168,20 @@ builder), not a data template: the struct overlaps image bytes by design, as in 
 copy on hardware. Next evidence: the boot trace past the walk, and the entry function
 around image+0xf40..0x1030.
 
+Walk milestone (run 51154331087) [V run]: with the synthesized list the trace grows to 99
+lines and setup A completes — the tag-4 helper derives `sl`, the stamped vectors are copied
+at 0x1b78, the 0x2638 cache dispatcher touches the control block at 0x20033340
+(`W 20033354 = 0`, `R 20033350`, `R 30003804`), and tags 22/13/10 all walk — then the CPU
+spins silently (no further unmodelled traffic). Candidates: the panic self-loop at 0x1ad8
+reached from region handling that assumes hardware ip-relative bases (0xf4c panics when a
+region base exceeds r0 = ip; under VA-0 execution the pc-relative identity checks in the
+J-loop pair processing also diverge from the ip = 0x80000000 hardware flow), the 0x10b0
+validation walk, or a builder allocator panic. To locate the spin the board gains an opt-in
+`pcsample=` host-clock PC sampler (off by default; the firmware workflow enables 250 ms) and
+the trace distil widens to 56 first-distinct accesses plus the top-5 PCs (sampler excluded
+from the distinct list). Evidence slices now include the T[1]/T[3] region-table builders,
+the T[2]/T[4]/T[6] dc4 helpers, and the literal pool at +0x1e00.
+
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no

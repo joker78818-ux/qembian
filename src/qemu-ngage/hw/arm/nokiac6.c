@@ -31,6 +31,7 @@
 #include "qemu/units.h"
 #include "qemu/error-report.h"
 #include "qemu/log.h"
+#include "qemu/timer.h"
 #include "qapi/error.h"
 #include "hw/arm/machines-qom.h"
 #include "hw/core/boards.h"
@@ -56,6 +57,7 @@
 
 static char *c6_rom_path;             /* -M nokiac6,rom=FILE */
 static uint64_t c6_entry = C6_SDRAM_BASE; /* -M nokiac6,entry=ADDR */
+static uint64_t c6_pcsample_ms;     /* -M nokiac6,pcsample=MS: periodic PC sampler (0 = off) */
 
 /* ---- catch-all for unmodelled addresses (the 9210 idiom) ------------------------------------------ */
 
@@ -140,6 +142,25 @@ static void c6_boot_reset(void *opaque)
     ARMCPU *cpu = opaque;
 
     cpu->env.regs[15] = (uint32_t)c6_entry;
+}
+
+/*
+ * PC sampler (bring-up evidence only, off by default): a host-clock timer logs the
+ * current PC every c6_pcsample_ms milliseconds, so a silent spin (e.g. the stub's
+ * panic self-loop, which produces no MMIO traffic for the unmodelled loggers to see)
+ * still shows up in the boot trace's top-PC list. The regs[15] read races with the
+ * vCPU thread; that is acceptable for a sampler.
+ */
+static QEMUTimer *c6_pcsample_timer;
+
+static void c6_pcsample_cb(void *opaque)
+{
+    ARMCPU *cpu = opaque;
+    uint32_t pc = cpu ? cpu->env.regs[15] : 0;
+
+    qemu_log_mask(LOG_UNIMP, "nokiac6.pcsample: R %08x 4 %08x pc=%08x\n", pc, pc, pc);
+    timer_mod(c6_pcsample_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_HOST) + c6_pcsample_ms * 1000000ULL);
 }
 
 static void nokiac6_init(MachineState *machine)
@@ -236,6 +257,12 @@ static void nokiac6_init(MachineState *machine)
      * Its IRQ is unconnected until the INTCPS is modelled. */
     serial_mm_init(sys, C6_UART3_BASE, 2, qemu_allocate_irq(c6_uart_irq, NULL, 1),
                    115200, serial_hd(0), DEVICE_LITTLE_ENDIAN);
+
+    if (c6_pcsample_ms) {
+        c6_pcsample_timer = timer_new_ns(QEMU_CLOCK_HOST, c6_pcsample_cb, cpu);
+        timer_mod(c6_pcsample_timer,
+                  qemu_clock_get_ns(QEMU_CLOCK_HOST) + c6_pcsample_ms * 1000000ULL);
+    }
 }
 
 static char *c6_get_rom(Object *obj, Error **errp)
@@ -259,6 +286,16 @@ static void c6_set_entry(Object *obj, const char *value, Error **errp)
     c6_entry = strtoull(value, NULL, 0);
 }
 
+static char *c6_get_pcsample(Object *obj, Error **errp)
+{
+    return g_strdup_printf("%" PRIu64, c6_pcsample_ms);
+}
+
+static void c6_set_pcsample(Object *obj, const char *value, Error **errp)
+{
+    c6_pcsample_ms = strtoull(value, NULL, 0);
+}
+
 static void nokiac6_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -267,6 +304,8 @@ static void nokiac6_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(oc, "rom", "raw EKA2 core image, loaded at the SDRAM base 0x80000000");
     object_class_property_add_str(oc, "entry", c6_get_entry, c6_set_entry);
     object_class_property_set_description(oc, "entry", "reset PC (hex), default 0x80000000");
+    object_class_property_add_str(oc, "pcsample", c6_get_pcsample, c6_set_pcsample);
+    object_class_property_set_description(oc, "pcsample", "log PC every N ms (host clock, 0=off)");
     mc->desc = "Nokia C6-01 (RM-718, TI OMAP3430 Cortex-A8, Symbian^3 EKA2) bring-up board";
     mc->init = nokiac6_init;
     mc->ignore_memory_transaction_failures = true;

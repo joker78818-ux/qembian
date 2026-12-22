@@ -31,6 +31,8 @@ class Machine(unittest.TestCase):
         self.assertIn('serial_mm_init(sys, C6_UART3_BASE, 2,', s)
         self.assertIn('"rom"', s)
         self.assertIn('"entry"', s)
+        self.assertIn('"pcsample"', s)   # opt-in PC sampler property (spin locator)
+        self.assertIn('nokiac6.pcsample', s)
 
     def test_firmware_workflow(self):
         """the RM-718 firmware test workflow pins the archive.org core file and boots it on -M nokiac6"""
@@ -41,7 +43,8 @@ class Machine(unittest.TestCase):
         self.assertIn('-M nokiac6,rom=', wf)
         self.assertIn('boot-summary.txt', wf)   # the raw trace is distilled+trimmed (896 MB on the first run)
         self.assertIn('RM-718 boot trace (full summary in the bundle artifact)', wf)
-        self.assertIn('| head -n 40', wf)   # annotation lists the first distinct accesses, not just the first
+        self.assertIn('| head -n 56', wf)   # annotation lists the first distinct accesses, not just the first
+        self.assertIn('pcsample=250', wf)   # PC sampler on: silent spins still show a top PC
         self.assertIn('arm-none-eabi-objdump', wf)
 
     def test_flash_alias(self):

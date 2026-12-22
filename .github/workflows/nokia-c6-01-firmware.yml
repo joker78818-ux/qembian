@@ -245,8 +245,8 @@ jobs:
           emit "RM-718 XIP setup B, ARM disassembly (image+0x1ca0..0x1d28)" work/slice-b.txt
           sed -n '/^ *f40:/,/^ *1030:/p' work/disasm-arm.txt > work/slice-c.txt
           emit "RM-718 stub entry function tail, ARM disassembly (image+0xf40..0x1030)" work/slice-c.txt
-          sed -n '/^ *1a00:/,/^ *1b08:/p' work/disasm-arm.txt > work/slice-d.txt
-          emit "RM-718 XIP setup C, ARM disassembly (image+0x1a00..0x1b08)" work/slice-d.txt
+          sed -n '/^ *1f90:/,/^ *2070:/p' work/disasm-arm.txt > work/slice-d.txt
+          emit "RM-718 region-table builders (dc4 T[1]/T[3]), ARM disassembly (image+0x1f90..0x2070)" work/slice-d.txt
           sed -n '/^ *1000:/,/^ *1140:/p' work/disasm-arm.txt > work/slice-e.txt
           emit "RM-718 stub entry code, ARM disassembly (image+0x1000..0x1140)" work/slice-e.txt
           sed -n '/^ *15c0:/,/^ *16c0:/p' work/disasm-arm.txt > work/slice-f.txt
@@ -277,8 +277,8 @@ jobs:
           emit "RM-718 stub entry path 2, ARM disassembly (image+0x440..0x540)" work/slice-s2.txt
           sed -n '/^ *540:/,/^ *640:/p' work/disasm-arm.txt > work/slice-s3.txt
           emit "RM-718 stub entry path 3, ARM disassembly (image+0x540..0x640)" work/slice-s3.txt
-          sed -n '/^ *640:/,/^ *740:/p' work/disasm-arm.txt > work/slice-s4.txt
-          emit "RM-718 stub entry path 4, ARM disassembly (image+0x640..0x740)" work/slice-s4.txt
+          sed -n '/^ *2140:/,/^ *2240:/p' work/disasm-arm.txt > work/slice-s4.txt
+          emit "RM-718 dc4 T[2]/T[4]/T[6] helpers, ARM disassembly (image+0x2140..0x2240)" work/slice-s4.txt
           sed -n '/^ *740:/,/^ *840:/p' work/disasm-arm.txt > work/slice-s5.txt
           emit "RM-718 stub entry path 5, ARM disassembly (image+0x740..0x840)" work/slice-s5.txt
           sed -n '/^ *840:/,/^ *980:/p' work/disasm-arm.txt > work/slice-s6.txt
@@ -293,10 +293,10 @@ jobs:
           with open('work/hexdump.txt', 'w') as out:
               dump(out, 0x2400, 0x500)
           with open('work/hexdump2.txt', 'w') as out:
-              dump(out, 0x1900, 0x100)
+              dump(out, 0x1e00, 0x80)
           PY
           emit "RM-718 image words at +0x2400..+0x2900 (config struct, dc4 table, region pairs)" work/hexdump.txt
-          emit "RM-718 image words at +0x1900..+0x1a00 (context-struct template at +0x19e4)" work/hexdump2.txt
+          emit "RM-718 image words at +0x1e00..+0x1e80 (literal pool incl. helper args at +0x1e40/+0x1e44)" work/hexdump2.txt
           # Locate the tagged list the 0x1dbc walk dereferences at VA 0xeb000778: scan the image
           # for heads from which walk(tag=4) succeeds (deep chains allowed), rank by whether the
           # tag-4 node's fields look like pointers, then by whether the derived context base
@@ -368,7 +368,7 @@ jobs:
           ENTRY=$(sed -n 's/^entry=//p' work/core-info.txt)
           echo "booting for ${BOOT}s, entry=$ENTRY" >> firmware.log
           timeout "$BOOT" build/qemu-ngage/build/qemu-system-arm \
-            -M nokiac6,rom=work/core.bin,entry="$ENTRY" \
+            -M nokiac6,rom=work/core.bin,entry="$ENTRY",pcsample=250 \
             -display none -monitor none \
             -serial file:work/serial.log \
             -d unimp -D work/boot.log > work/qemu-stdout.log 2>&1
@@ -425,7 +425,7 @@ jobs:
                           logger, rw, addr, _sz, _val, pc = m.groups()
                           by_logger[logger] += 1
                           pcs[pc] += 1
-                          if len(first) < 40:
+                          if logger != 'nokiac6.pcsample' and len(first) < 56:
                               key = (logger, rw, addr)
                               if key not in seen:
                                   seen.add(key)
@@ -483,8 +483,8 @@ jobs:
           if [ -f work/boot-summary.txt ]; then
             INFO=$( { head -n 1 work/boot-summary.txt;
                       awk '/^by logger:/{f=1;next} /^first distinct/{f=0} f' work/boot-summary.txt | head -n 4;
-                      awk '/^first distinct accesses:/{f=1;next} /^top PCs:/{f=0} f' work/boot-summary.txt | head -n 40;
-                      sed -n '/^top PCs:/{n;p;q}' work/boot-summary.txt; } \
+                      awk '/^first distinct accesses:/{f=1;next} /^top PCs:/{f=0} f' work/boot-summary.txt | head -n 56;
+                      awk '/^top PCs:/{f=1;next} /^last lines:/{f=0} f' work/boot-summary.txt | head -n 5; } \
                      | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}' )
             if [ -n "$INFO" ]; then
               echo "::warning title=RM-718 boot trace (full summary in the bundle artifact)::$INFO"
