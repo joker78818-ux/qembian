@@ -158,9 +158,11 @@ static void c6_pcsample_cb(void *opaque)
     ARMCPU *cpu = opaque;
     uint32_t pc = cpu ? cpu->env.regs[15] : 0;
     uint32_t lr = cpu ? cpu->env.regs[14] : 0;
+    uint32_t sl = cpu ? cpu->env.regs[10] : 0;
+    uint32_t sp = cpu ? cpu->env.regs[13] : 0;
 
-    qemu_log_mask(LOG_UNIMP, "nokiac6.pcsample: R %08x 4 %08x pc=%08x lr=%08x\n",
-                  pc, pc, pc, lr);
+    qemu_log_mask(LOG_UNIMP, "nokiac6.pcsample: R %08x 4 %08x pc=%08x lr=%08x sl=%08x sp=%08x\n",
+                  pc, pc, pc, lr, sl, sp);
     timer_mod(c6_pcsample_timer,
               qemu_clock_get_ns(QEMU_CLOCK_HOST) + c6_pcsample_ms * 1000000ULL);
 }
