@@ -235,6 +235,10 @@ static void nokiac6_init(MachineState *machine)
      *     window above): [n+8] = 0 (image base), [n+12] = 0x3019e4 [I: split of the sum].
      *   tags 22/13/10 (setup A): [n+8] is stored to context fields; no consumer sliced
      *     yet, so keep 0 [I].
+     *   Terminator [+4] = 4, not 0: the 0x1d64 copy helper copies [n+4] bytes starting
+     *     at the tag word and stops only when the count reaches exactly 0; a 0 count
+     *     overruns the list into zero RAM until the 0x300-word guard panics [run
+     *     51157951991: spin PC 0x1ad8 right after setup A].
      */
     MemoryRegion *xload = g_new(MemoryRegion, 1);
     memory_region_init_ram(xload, NULL, "nokiac6.xloader", 0x10000, &error_fatal);
@@ -246,7 +250,7 @@ static void nokiac6_init(MachineState *machine)
             { 22, 0x10, 0, 0 },
             { 13, 0x10, 0, 0 },
             { 10, 0x10, 0, 0 },
-            { 2,  0,    0, 0 },
+            { 2,  4,    0, 0 },
         };
 
         memset(p, 0, 0x10000);
