@@ -6,8 +6,8 @@
  * Unlike the EKA1 boards, whose SoCs have no public datasheet and were modelled from the phone's
  * own code, the OMAP3430 has a published TRM. This first step is a scaffold in the 9210 idiom:
  *   CPU         Cortex-A8 (OMAP3430), QEMU "cortex-a8"
- *   0x00000000  GPMC CS0 flash window: the core image XIP-mapped there (alias of the SDRAM
- *                backing) — the first trace read/wrote 0x00..0x28 there, then branched into it [V run]
+ *   0x00000000  GPMC CS0 flash window: the core image XIP-mapped there (ROM copy; writes
+ *                dropped like NOR) — the first trace read/wrote 0x00..0x28 there, then branched into it [V run]
  *   0x80000000  SDRAM, 256 MB (the OMAP3430 SDRC chip-select 0 base; the C6-01's RAM size [TRM+spec])
  *   0x4806a000  UART3, a real 16550a (mmio, regshift 2): the OMAP3 debug console [TRM]
  *   0x48000000  L4 core/peripheral interconnects (INTCPS 0x48200000, PRCM, GPIO, I2C, McSPI, MMC,
@@ -175,11 +175,15 @@ static void nokiac6_init(MachineState *machine)
      * first trace (RM-718 111.040.1511, workflow run 51121168114) shows the early stub at
      * image+0x1004 reading/writing 0x00..0x28 there before branching into it — with only the
      * catch-all logger there it read zeros and slid through unmapped space forever [V run].
-     * Alias the SDRAM backing at physical 0 (image-sized) so those accesses see the image;
-     * writes land in the RAM copy, a simplification to revisit if a trace shows it matters.
+     * Model the window as a ROM copy (image-sized): reads see the image, writes are dropped
+     * like NOR flash. (As a writable alias of the SDRAM backing, the stub's writes to 0x00/0x04
+     * corrupted the header copy and boot escaped to a Thumb slide at 0xeb000774 [V run
+     * 51125660602] — evidence the window must not be writable RAM.)
      */
     MemoryRegion *flash = g_new(MemoryRegion, 1);
-    memory_region_init_alias(flash, NULL, "nokiac6.flash", machine->ram, 0, len);
+    memory_region_init_rom(flash, NULL, "nokiac6.flash", len);
+    memcpy(memory_region_get_ram_ptr(flash), rom, len);
+    memory_region_set_readonly(flash, true);
     memory_region_add_subregion(sys, C6_FLASH_BASE, flash);
     /* after the CPU's own reset handler (registered by cpu_create above): start at the entry */
     qemu_register_reset(c6_boot_reset, cpu);

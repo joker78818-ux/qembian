@@ -43,10 +43,10 @@ class Machine(unittest.TestCase):
         self.assertIn('RM-718 boot trace (full summary in the bundle artifact)', wf)
 
     def test_flash_alias(self):
-        """the first trace read/wrote physical 0x00..0x28 (GPMC CS0 XIP): the image is aliased there"""
+        """the first trace read/wrote physical 0x00..0x28 (GPMC CS0 XIP): the image is a ROM region there (writes dropped; a writable alias corrupted header words)"""
         s = BOARD.read_text()
         self.assertIn('#define C6_FLASH_BASE   0x00000000u', s)
-        self.assertIn('memory_region_init_alias(flash, NULL, "nokiac6.flash", machine->ram, 0, len)', s)
+        self.assertIn('memory_region_init_rom(flash, NULL, "nokiac6.flash", len)', s)
 
     def test_built_by_both_scripts(self):
         for script in ('scripts/build-qemu-ngage.sh', 'android-9210/native/build.sh'):
