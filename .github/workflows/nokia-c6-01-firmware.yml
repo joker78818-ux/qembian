@@ -253,8 +253,8 @@ jobs:
           emit "RM-718 copy helper + panic loop, ARM disassembly (image+0x1d28..0x1e40)" work/slice-f.txt
           sed -n '/^ *12f0:/,/^ *13f0:/p' work/disasm-arm.txt > work/slice-g.txt
           emit "RM-718 copy helpers 0x130c/0x136c, ARM disassembly (image+0x12f0..0x13f0)" work/slice-g.txt
-          sed -n '/^ *1800:/,/^ *18e0:/p' work/disasm-arm.txt > work/slice-h.txt
-          emit "RM-718 XIP helpers, ARM disassembly (image+0x1800..0x18e0)" work/slice-h.txt
+          sed -n '/^ *1900:/,/^ *1a00:/p' work/disasm-arm.txt > work/slice-h.txt
+          emit "RM-718 region pair-loop + entry jump, ARM disassembly (image+0x1900..0x1a00)" work/slice-h.txt
           true
 
       # Second evidence step (the disassembly step above already emits 9 annotations and
@@ -413,6 +413,8 @@ jobs:
               spcs = collections.Counter()
               first, seen, head = [], set(), []
               lastd = collections.OrderedDict()
+              ctx = collections.deque(maxlen=9)
+              wild = None
               tail = collections.deque(maxlen=tail_keep)
               with open(path, 'rb') as f:
                   for raw in f:
@@ -428,6 +430,9 @@ jobs:
                           by_logger[logger] += 1
                           (spcs if logger == 'nokiac6.pcsample' else pcs)[pc] += 1
                           if logger != 'nokiac6.pcsample':
+                              if wild is None and int(pc, 16) >= 0x3000:
+                                  wild = list(ctx) + [line]
+                              ctx.append(line)
                               k3 = (rw, addr, pc)
                               if k3 in lastd:
                                   del lastd[k3]
@@ -449,6 +454,9 @@ jobs:
                       f.write('  %-24s %d\n' % (k, v))
                   f.write('first distinct accesses:\n')
                   for ln in first:
+                      f.write('  %s\n' % ln)
+                  f.write('first wild access:\n')
+                  for ln in (wild or []):
                       f.write('  %s\n' % ln)
                   f.write('last distinct accesses:\n')
                   for ln in list(lastd.values())[-24:]:
@@ -498,8 +506,9 @@ jobs:
           if [ -f work/boot-summary.txt ]; then
             INFO=$( { head -n 1 work/boot-summary.txt;
                       awk '/^by logger:/{f=1;next} /^first distinct/{f=0} f' work/boot-summary.txt | head -n 4;
-                      awk '/^first distinct accesses:/{f=1;next} /^last distinct/{f=0} f' work/boot-summary.txt | head -n 44;
-                      awk '/^last distinct accesses:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 12;
+                      awk '/^first distinct accesses:/{f=1;next} /^first wild/{f=0} f' work/boot-summary.txt | head -n 36;
+                      awk '/^first wild access:/{f=1;next} /^last distinct/{f=0} f' work/boot-summary.txt | head -n 10;
+                      awk '/^last distinct accesses:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 8;
                       awk '/^top PCs \(unmodelled\):/{f=1;next} /^top PCs \(sampler\):/{f=0} f' work/boot-summary.txt | head -n 5;
                       awk '/^top PCs \(sampler\):/{f=1;next} /^last lines:/{f=0} f' work/boot-summary.txt | head -n 5; } \
                      | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}' )
