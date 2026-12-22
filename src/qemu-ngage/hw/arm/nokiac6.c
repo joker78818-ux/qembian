@@ -45,6 +45,7 @@
 #include "target/arm/cpu.h"
 
 #define C6_FLASH_BASE   0x00000000u   /* GPMC CS0: the core image's XIP window (see init) */
+#define C6_XLOAD_BASE   0xEB000000u   /* X-loader descriptor window: tagged list at +0x778 (see init) */
 #define C6_SDRAM_BASE   0x80000000u   /* OMAP3430 SDRC CS0 [TRM] */
 #define C6_UART3_BASE   0x4806a000u   /* UART3: the debug console [TRM] */
 #define C6_INTCPS_BASE  0x48200000u   /* interrupt controller (INTCPS) [TRM] */
@@ -175,16 +176,50 @@ static void nokiac6_init(MachineState *machine)
      * first trace (RM-718 111.040.1511, workflow run 51121168114) shows the early stub at
      * image+0x1004 reading/writing 0x00..0x28 there before branching into it — with only the
      * catch-all logger there it read zeros and slid through unmapped space forever [V run].
-     * Model the window as a ROM copy (image-sized): reads see the image, writes are dropped
-     * like NOR flash. (As a writable alias of the SDRAM backing, the stub's writes to 0x00/0x04
-     * corrupted the header copy and boot escaped to a Thumb slide at 0xeb000774 [V run
-     * 51125660602] — evidence the window must not be writable RAM.)
+     * Model the window as a writable RAM copy (image-sized) with its own backing, separate
+     * from the SDRAM copy: execution runs XIP at VA 0 in the traces (the stub's entry code
+     * relocates pc there; ip = 0), so the context struct the walk derives (sl = ip+0x19e4,
+     * asserted by the dc4(9) check at image+0x4a8) lives inside this window and must be
+     * writable. The separate backing matters: as a writable *alias* of the SDRAM copy, the
+     * stub's writes to 0x00/0x04 corrupted the header words it later re-read as code and boot
+     * escaped to a Thumb slide at 0xeb000774 [V run 51125660602]; as ROM the context writes
+     * were dropped instead. Separate RAM keeps both behaviours split correctly [V run
+     * 51149067722: VA-0 execution, context fields at image+0x19e4..].
      */
     MemoryRegion *flash = g_new(MemoryRegion, 1);
-    memory_region_init_rom(flash, NULL, "nokiac6.flash", len, &error_fatal);
+    memory_region_init_ram(flash, NULL, "nokiac6.flash", len, &error_fatal);
     memcpy(memory_region_get_ram_ptr(flash), rom, len);
-    memory_region_set_readonly(flash, true);
     memory_region_add_subregion(sys, C6_FLASH_BASE, flash);
+    /*
+     * X-loader descriptor window: before the stub enables its own MMU, setup code at
+     * image+0x1b0c walks a tagged linked list at VA 0xEB000778 (walk at 0x1dbc; head is the
+     * stamped image word 2) with the MMU still off, so VA = PA here. On the phone the
+     * X-loader builds this list and maps it at 0xEB000000; it is not verbatim in the core
+     * image (five CI scans of core.bin found no plausible head), so synthesize the minimal
+     * chain the walk consumes [V disasm/run 51149067722]. Node layout {tag, next-offset,
+     * [+8], [+12]}; advance by [+4], tag 2 ends the list (returns NULL):
+     *   tag 4 (helper 0x1cd8): sl = [n+12] + [n+8] - 0x300000 must equal ip+0x19e4 (the
+     *     dc4(9) assert at image+0x4a8). With ip = 0 (VA-0 XIP execution, see the flash
+     *     window above): [n+8] = 0 (image base), [n+12] = 0x3019e4 [I: split of the sum].
+     *   tags 22/13/10 (setup A): [n+8] is stored to context fields; no consumer sliced
+     *     yet, so keep 0 [I].
+     */
+    MemoryRegion *xload = g_new(MemoryRegion, 1);
+    memory_region_init_ram(xload, NULL, "nokiac6.xloader", 0x10000, &error_fatal);
+    memory_region_add_subregion_overlap(sys, C6_XLOAD_BASE, xload, -60);
+    {
+        uint32_t *p = (uint32_t *)memory_region_get_ram_ptr(xload);
+        static const uint32_t nodes[][4] = {
+            { 4,  0x10, 0x00000000u, 0x003019e4u },
+            { 22, 0x10, 0, 0 },
+            { 13, 0x10, 0, 0 },
+            { 10, 0x10, 0, 0 },
+            { 2,  0,    0, 0 },
+        };
+
+        memset(p, 0, 0x10000);
+        memcpy(&p[0x778 / 4], nodes, sizeof(nodes));
+    }
     /* after the CPU's own reset handler (registered by cpu_create above): start at the entry */
     qemu_register_reset(c6_boot_reset, cpu);
 
