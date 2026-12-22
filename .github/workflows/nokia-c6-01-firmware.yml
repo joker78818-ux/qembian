@@ -281,8 +281,8 @@ jobs:
           emit "RM-718 stub entry path 5, ARM disassembly (image+0x740..0x840)" work/slice-s5.txt
           sed -n '/^ *ae0:/,/^ *bc0:/p' work/disasm-arm.txt > work/slice-s6.txt
           emit "RM-718 dc4 T[12]/T[10]/T[11] helpers, ARM disassembly (image+0xae0..0xbc0)" work/slice-s6.txt
-          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x2780 --stop-address=0x2b00 work/slice.bin > work/slice-a.txt 2>>firmware.log
-          emit "RM-718 wild-jump site, ARM disassembly (image+0x2780..0x2b00)" work/slice-a.txt
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x2980 --stop-address=0x2b00 work/slice.bin > work/slice-a.txt 2>>firmware.log
+          emit "RM-718 wild-jump exits, ARM disassembly (image+0x2980..0x2b00)" work/slice-a.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):
