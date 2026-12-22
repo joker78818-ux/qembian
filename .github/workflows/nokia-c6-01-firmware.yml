@@ -218,8 +218,10 @@ jobs:
 
       # Best-effort evidence: disassemble the early XIP code the trace pointed
       # at (image+0x1000..0x2000; PCs are physical there, hence --adjust-vma).
-      # Full ARM+Thumb views go into the bundle; the ARM view of the traced
-      # region is emitted as a check annotation. Never fails the job.
+      # Full ARM+Thumb views go into the bundle; selected ARM slices are emitted
+      # as check annotations (each kept under GitHub's annotation truncation):
+      # all CP15 accesses (MMU setup), the setup slice computing the vector
+      # words, the 0x1cd8 helper body, and the called routines. Never fails.
       - name: Disassemble the early XIP code (image+0x1000..0x2000)
         run: |
           set +e
@@ -227,10 +229,21 @@ jobs:
           dd if=work/core.bin of=work/slice.bin bs=1 skip=4096 count=4096 status=none 2>>firmware.log
           arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0x1000 work/slice.bin > work/disasm-arm.txt 2>>firmware.log
           arm-none-eabi-objdump -D -b binary -m arm -M force-thumb --adjust-vma=0x1000 work/slice.bin > work/disasm-thumb.txt 2>>firmware.log
-          DIS=$(grep -E '^ +1[d-e][0-9a-f]{2}:' work/disasm-arm.txt | head -n 70 | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
-          if [ -n "$DIS" ]; then
-            echo "::warning title=RM-718 called routines, ARM disassembly (image+0x1d00..0x1e40; full views in bundle)::$DIS"
-          fi
+          emit() { # $1 = annotation title, $2 = file holding the lines
+            local msg
+            msg=$(sed 's/%/%25/g' "$2" | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            if [ -n "$msg" ]; then
+              echo "::warning title=$1::$msg"
+            fi
+          }
+          grep -E -B1 -A1 'mcr|mrc' work/disasm-arm.txt | head -n 90 > work/cp15.txt 2>/dev/null
+          emit "RM-718 CP15 accesses in early XIP code (mcr/mrc, image+0x1000..0x2000)" work/cp15.txt
+          sed -n '/^ *1aa0:/,/^ *1c30:/p' work/disasm-arm.txt > work/slice-a.txt
+          emit "RM-718 XIP setup A, ARM disassembly (image+0x1aa0..0x1c30)" work/slice-a.txt
+          sed -n '/^ *1ca0:/,/^ *1d28:/p' work/disasm-arm.txt > work/slice-b.txt
+          emit "RM-718 XIP setup B, ARM disassembly (image+0x1ca0..0x1d28)" work/slice-b.txt
+          grep -E '^ +1[d-e][0-9a-f]{2}:' work/disasm-arm.txt | head -n 70 > work/slice-c.txt
+          emit "RM-718 called routines, ARM disassembly (image+0x1d00..0x1e40; full views in bundle)" work/slice-c.txt
           true
 
       - name: Smoke-boot on -M nokiac6 (bounded)
