@@ -239,8 +239,6 @@ jobs:
           }
           grep -E -B1 -A1 'mcr|mrc' work/disasm-arm.txt | head -n 90 > work/cp15.txt 2>/dev/null
           emit "RM-718 CP15 accesses in early XIP code (mcr/mrc, image+0x0..0x2000)" work/cp15.txt
-          sed -n '/^ *2780:/,/^ *2880:/p' work/disasm-arm.txt > work/slice-a.txt
-          emit "RM-718 wild-jump site, ARM disassembly (image+0x2780..0x2880)" work/slice-a.txt
           sed -n '/^ *1ca0:/,/^ *1d28:/p' work/disasm-arm.txt > work/slice-b.txt
           emit "RM-718 XIP setup B, ARM disassembly (image+0x1ca0..0x1d28)" work/slice-b.txt
           sed -n '/^ *f40:/,/^ *1030:/p' work/disasm-arm.txt > work/slice-c.txt
@@ -283,6 +281,8 @@ jobs:
           emit "RM-718 stub entry path 5, ARM disassembly (image+0x740..0x840)" work/slice-s5.txt
           sed -n '/^ *ae0:/,/^ *bc0:/p' work/disasm-arm.txt > work/slice-s6.txt
           emit "RM-718 dc4 T[12]/T[10]/T[11] helpers, ARM disassembly (image+0xae0..0xbc0)" work/slice-s6.txt
+          sed -n '/^ *2780:/,/^ *2880:/p' work/disasm-arm.txt > work/slice-a.txt
+          emit "RM-718 wild-jump site, ARM disassembly (image+0x2780..0x2880)" work/slice-a.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):
@@ -292,11 +292,8 @@ jobs:
                   out.write('+%04x: %s\n' % (off, ' '.join('%08x' % w for w in words)))
           with open('work/hexdump.txt', 'w') as out:
               dump(out, 0x2400, 0x500)
-          with open('work/hexdump2.txt', 'w') as out:
-              dump(out, 0x80, 0xd0)
           PY
           emit "RM-718 image words at +0x2400..+0x2900 (config struct, dc4 table, region pairs)" work/hexdump.txt
-          emit "RM-718 image words at +0x80..+0x150 (TRomHeader fields: 0x10b0/0xf4c args)" work/hexdump2.txt
           # Locate the tagged list the 0x1dbc walk dereferences at VA 0xeb000778: scan the image
           # for heads from which walk(tag=4) succeeds (deep chains allowed), rank by whether the
           # tag-4 node's fields look like pointers, then by whether the derived context base
