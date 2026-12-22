@@ -243,8 +243,8 @@ jobs:
           emit "RM-718 XIP setup B, ARM disassembly (image+0x1ca0..0x1d28)" work/slice-b.txt
           sed -n '/^ *f40:/,/^ *1030:/p' work/disasm-arm.txt > work/slice-c.txt
           emit "RM-718 stub entry function tail, ARM disassembly (image+0xf40..0x1030)" work/slice-c.txt
-          sed -n '/^ *1f90:/,/^ *2070:/p' work/disasm-arm.txt > work/slice-d.txt
-          emit "RM-718 region-table builders (dc4 T[1]/T[3]), ARM disassembly (image+0x1f90..0x2070)" work/slice-d.txt
+          sed -n '/^ *1f90:/,/^ *20e0:/p' work/disasm-arm.txt > work/slice-d.txt
+          emit "RM-718 region-table builders (dc4 T[1]/T[3]/T[5]), ARM disassembly (image+0x1f90..0x20e0)" work/slice-d.txt
           sed -n '/^ *1000:/,/^ *1140:/p' work/disasm-arm.txt > work/slice-e.txt
           emit "RM-718 stub entry code, ARM disassembly (image+0x1000..0x1140)" work/slice-e.txt
           sed -n '/^ *1d28:/,/^ *1e40:/p' work/disasm-arm.txt > work/slice-f.txt
