@@ -333,6 +333,19 @@ jobs:
           if [ $rc -ne 0 ]; then
             echo "::error title=Trace summarization failed::python step exited $rc (see firmware.log)"
           fi
+          # Surface the distilled trace as a check annotation (readable via the
+          # API without downloading the bundle): counts, by-logger lines, the
+          # first distinct access and the top PC.
+          if [ -f work/boot-summary.txt ]; then
+            INFO=$( { head -n 1 work/boot-summary.txt;
+                      awk '/^by logger:/{f=1;next} /^first distinct/{f=0} f' work/boot-summary.txt | head -n 4;
+                      sed -n '/^first distinct accesses:/{n;p;q}' work/boot-summary.txt;
+                      sed -n '/^top PCs:/{n;p;q}' work/boot-summary.txt; } \
+                     | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}' )
+            if [ -n "$INFO" ]; then
+              echo "::warning title=RM-718 boot trace (full summary in the bundle artifact)::$INFO"
+            fi
+          fi
           exit $rc
 
       - name: Package the bundle and summarize
