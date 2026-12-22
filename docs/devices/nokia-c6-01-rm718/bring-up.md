@@ -1,6 +1,7 @@
-# Nokia C6-01 (RM-744) bring-up
+# Nokia C6-01 (RM-718) bring-up
 
-Nokia C6-01 (RM-744): **Symbian^3** (PR1.0 at launch; Anna/Belle upgrades exist), EKA2, on a
+Nokia C6-01 (type RM-718; RM-601 is the same phone with 850 MHz 3G support, same OMAP3430 board):
+**Symbian^3** (PR1.0 at launch; Anna/Belle upgrades exist), EKA2, on a
 **TI OMAP3430** (ARM Cortex-A8). 360x640 AMOLED capacitive-touch display, slide-out full QWERTY,
 256 MB RAM. It is the Symbian^3 sibling of the C6-00 (RM-612, S60 5th, ARM1136/RAPIDO — a
 different platform; do not confuse the two).
@@ -30,7 +31,7 @@ display output: bring-up is serial-log driven until the DSS is modelled.
 
 `rom=FILE` is a raw EKA2 core image, loaded at SDRAM base 0x80000000; `entry=` (default
 0x80000000) is where the reset PC starts [I: the image layout and entry offset are to be
-confirmed from a real RM-744 image — the first trace will show whether the assumption holds].
+confirmed from a real RM-718 image — the first trace will show whether the assumption holds].
 
 ## Memory map (OMAP3430)
 
@@ -45,7 +46,7 @@ confirmed from a real RM-744 image — the first trace will show whether the ass
 
 ## Next steps (evidence-driven, in order)
 
-1. Get a real RM-744 core image, confirm the load address and entry point from its header (and
+1. Get a real RM-718 core image, confirm the load address and entry point from its header (and
    how the phone's bootloader hands over to it); record the file and its SHA-256 here.
 2. First trace (`-d unimp`): which PRCM/INTCPS registers the early firmware polls. Model the
    INTCPS (the minimum the kernel needs to run with interrupts) and the polled PRCM

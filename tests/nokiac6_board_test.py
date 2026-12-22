@@ -1,5 +1,5 @@
 """Checks on the Nokia C6-01 board (-M nokiac6: src/qemu-ngage/hw/arm/nokiac6.c) that need no
-emulator run. The board is a bring-up scaffold (docs/devices/nokia-c6-01-rm744/bring-up.md):
+emulator run. The board is a bring-up scaffold (docs/devices/nokia-c6-01-rm718/bring-up.md):
 Cortex-A8 + SDRAM + core-image load + the UART3 console, everything else a logging stand-in
 in the 9210 idiom, so the next modelled device comes from a firmware trace.
 
