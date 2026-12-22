@@ -281,8 +281,8 @@ jobs:
           emit "RM-718 stub entry path 5, ARM disassembly (image+0x740..0x840)" work/slice-s5.txt
           sed -n '/^ *ae0:/,/^ *bc0:/p' work/disasm-arm.txt > work/slice-s6.txt
           emit "RM-718 dc4 T[12]/T[10]/T[11] helpers, ARM disassembly (image+0xae0..0xbc0)" work/slice-s6.txt
-          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x2780 --stop-address=0x2980 work/slice.bin > work/slice-a.txt 2>>firmware.log
-          emit "RM-718 wild-jump site, ARM disassembly (image+0x2780..0x2980)" work/slice-a.txt
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x2780 --stop-address=0x2b00 work/slice.bin > work/slice-a.txt 2>>firmware.log
+          emit "RM-718 wild-jump site, ARM disassembly (image+0x2780..0x2b00)" work/slice-a.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):
@@ -292,6 +292,8 @@ jobs:
                   out.write('+%04x: %s\n' % (off, ' '.join('%08x' % w for w in words)))
           with open('work/hexdump.txt', 'w') as out:
               dump(out, 0x2400, 0x500)
+              dump(out, 0x2d20, 0x40)
+              dump(out, 0x32f0, 0x20)
           PY
           emit "RM-718 image words at +0x2400..+0x2900 (config struct, dc4 table, region pairs)" work/hexdump.txt
           # Locate the tagged list the 0x1dbc walk dereferences at VA 0xeb000778: scan the image
