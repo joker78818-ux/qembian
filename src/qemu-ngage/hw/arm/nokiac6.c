@@ -233,8 +233,13 @@ static void nokiac6_init(MachineState *machine)
      *   tag 4 (helper 0x1cd8): sl = [n+12] + [n+8] - 0x300000 must equal ip+0x19e4 (the
      *     dc4(9) assert at image+0x4a8). With ip = 0 (VA-0 XIP execution, see the flash
      *     window above): [n+8] = 0 (image base), [n+12] = 0x3019e4 [I: split of the sum].
-     *   tags 22/13/10 (setup A): [n+8] is stored to context fields; no consumer sliced
+     *   tags 22/13 (setup A): [n+8] is stored to context fields; no consumer sliced
      *     yet, so keep 0 [I].
+     *   tag 10: [n+8] points at a 32-byte descriptor array in this window (0xEB000800)
+     *     that function 0x27f0 iterates: [+0]/[+4] feed a region end-pointer, the byte
+     *     at +20 is 0xFF for the terminator entry, else a 12-byte signature ("UPDAPP"/
+     *     "DSP0" accepted, "RAP3" skipped) selecting the region size [run 51173223067].
+     *     Terminator-only entry for now [I]; real regions may be needed downstream.
      *   Terminator [+4] = 4, not 0: the 0x1d64 copy helper copies [n+4] bytes starting
      *     at the tag word and stops only when the count reaches exactly 0; a 0 count
      *     overruns the list into zero RAM until the 0x300-word guard panics [run
@@ -249,12 +254,13 @@ static void nokiac6_init(MachineState *machine)
             { 4,  0x10, 0x00000000u, 0x003019e4u },
             { 22, 0x10, 0, 0 },
             { 13, 0x10, 0, 0 },
-            { 10, 0x10, 0, 0 },
+            { 10, 0x10, 0xeb000800u, 0 },
             { 2,  4,    0, 0 },
         };
 
         memset(p, 0, 0x10000);
         memcpy(&p[0x778 / 4], nodes, sizeof(nodes));
+        ((uint8_t *)p)[0x800 + 20] = 0xff; /* tag-10 descriptor terminator (see above) */
     }
     /* after the CPU's own reset handler (registered by cpu_create above): start at the entry */
     qemu_register_reset(c6_boot_reset, cpu);

@@ -163,7 +163,7 @@ boot diverges before the vector stamp into a Thumb slide at 0xEB010000, run 5115
 the window stays ROM with a writable RAM overlay over VA 0x1000..0x4000. The board also
 synthesizes the minimal 4/22/13/10/2 tagged chain at PA 0xEB000778 (tag-4 fields split
 [n+8]=ip, [n+12]=0x3019e4 so `sl` lands on image+0x19e4; tag values the walk merely stores
-are 0 pending a sliced consumer). The context template at image+0x19e4 is code (the region
+are 0 pending a sliced consumer; tag 10's [+8] points at a descriptor array (0xEB000800, terminator-only — see run 51173223067 below)). The context template at image+0x19e4 is code (the region
 builder), not a data template: the struct overlaps image bytes by design, as in the SDRAM
 copy on hardware. Next evidence: the boot trace past the walk, and the entry function
 around image+0xf40..0x1030.
@@ -194,6 +194,7 @@ Run 51167827528: the wild-jump slice is STILL absent after the move (18 annotati
 Run 51169568066: the --start-address slice lands. Function 0x27f0 walks tag 10 (`bl 0x1dbc` at 0x2804, `bleq 0x1df0` if absent — our synthesized node satisfies it), takes r4=[node+8] (= 0 in our list), aligns it into a {base,size} pair stored at sl+0x1388, then reloads the list head via [0x30003818] at 0x2878 (the first-wild read) and jumps wild on the derived pointer. So tag 10's [+8] field is a real base/size the X-loader supplies; ours is 0. (Quirk: the full-file disasm has no `2780:` line at all per grep, though its tail reaches 0x28fc — the --start-address form works regardless.)
 Run 51170706918: 0x27f0 dereferences tag10[+8] as a header struct — `[r4]`/`[r4+4]` fields form an end pointer, and 12 signature bytes at `[r4+20]` are compared against two expected strings (image+0x32f6 and +0x2d30) with exits to 0x29fc/0x2958/0x2a8c/0x2a94. With [+8]=0 it reads the stub's own first words and jumps wild. Next: decode those exits and strings, then set tag10[+8] to the header's VA in our VA-0 execution (likely image+0x80, whose +0x8c word is iRomBase 0x80000000).
 Run 51171977427: signature strings read — image+0x2d30 = "UPDAPP" (the operative 12-byte compare; loop stops at the NUL), mask literal at +0x2d3c = 0xfff, stamped-base literal at +0x2d38 = 0x30003810. The +0x32f6 candidate is not ASCII (region-pair-like words), so the first compare is likely a binary magic or dead path. The extended slice truncated at GitHub's message cap (~116 lines); rotated to the exits 0x2980..0x2b00. Plan: synthesize the header struct tag10[+8] points to inside the xloader RAM window with "UPDAPP" at +20 once the exit paths and [+0]/[+4] field semantics are decoded.
+Run 51173223067: exits decoded — 0x27f0 iterates 32-byte descriptors at tag10[+8] (`add r4,#32` loop), merging accepted regions into the table at sl+0x1388 (overlap-trim loop at 0x2a18) and finishing at the [+20]=0xFF terminator (0x2a94). Signatures: "UPDAPP"/string1 -> size forced to 0x1000 at r5; "DSP0" -> end r5+0x260000; "RAP3" -> entry skipped; no match -> [+4] size as-is. Modelled: tag10[+8] = 0xEB000800 pointing at a terminator-only descriptor in xloader RAM (real region entries may be needed once a consumer is reached).
 
 reaches the panic self-loop and stays there. The panic caller is the next datum: the sampler
 now also reports `lr` at the spin (the distil captures the first panic sample into the
