@@ -34,6 +34,7 @@ def qemu_args():
     return [
         '-M', 'nokia9210,ppm=@BUNDLE@/rom,flash=@DATA@/9210.flash',
         '-display', 'none',
+        '-audiodev', 'aaudio,id=snd0',
         '-monitor', 'none',
         '-serial', 'file:@DATA@/serial.log',
         '-serial', 'file:@DATA@/serial2.log',

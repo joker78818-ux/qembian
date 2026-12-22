@@ -116,6 +116,7 @@ qemu() {
     # the same board overlay as the desktop build (scripts/build-qemu-ngage.sh), plus our JNI glue
     cp src/qemu-ngage/hw/arm/ngage*.[ch] src/qemu-ngage/hw/arm/semc_simcard.[ch] src/qemu-ngage/hw/arm/nokia9500*.[ch] src/qemu-ngage/hw/arm/nokia7710*.[ch] src/qemu-ngage/hw/arm/nokia6630*.[ch] src/qemu-ngage/hw/arm/p910i*.[ch] src/qemu-ngage/hw/arm/p800*.[ch] src/qemu-ngage/hw/arm/nokia9210*.[ch] "$SRC/hw/arm/"
     cp android-9210/native/ngage_android.c "$SRC/hw/arm/"
+    cp android-9210/native/aaudioaudio.c "$SRC/audio/"
     grep -q 'config NGAGE' "$SRC/hw/arm/Kconfig" || cat >> "$SRC/hw/arm/Kconfig" <<'K'
 
 config NGAGE
@@ -129,12 +130,13 @@ K
     local FILES; FILES=$( (cd src/qemu-ngage/hw/arm && ls ngage*.c semc_simcard.c nokia9500*.c nokia7710*.c nokia6630*.c p910i*.c p800*.c nokia9210*.c; echo ngage_android.c) | sed "s/.*/'&'/" | paste -sd, -)
     # no FFmpeg and no GL on Android: the boards' console is read back over QMP screendump
     sed -i "1a arm_common_ss.add(when: 'CONFIG_NGAGE', if_true: [files($FILES), declare_dependency(link_args: ['-landroid', '-llog', '-lc++_static', '-lc++abi'])])" "$SRC/hw/arm/meson.build"
+    sed -i "s/'wavaudio.c',/'wavaudio.c', 'aaudioaudio.c',/" "$SRC/audio/meson.build"
     mkdir -p "$BLD"
     if [ ! -f "$BLD/build.ninja" ]; then
         (cd "$BLD" && PATH="$B/tc:$PATH" "$SRC/configure" --cross-prefix=aarch64-linux-android- \
             --cc=aarch64-linux-android-cc --cxx=aarch64-linux-android-c++ --host-cc=cc \
             "--extra-cflags=-fPIC -march=armv8-a -include $ROOT/android-9210/native/include/android_compat.h" \
-            "--extra-cxxflags=-fPIC -march=armv8-a" --disable-pie --enable-lto \
+            "--extra-cxxflags=-fPIC -march=armv8-a" --disable-pie --enable-lto --extra-ldflags=-laaudio \
             --target-list=arm-softmmu --disable-docs --disable-tools --disable-guest-agent --disable-werror \
             --disable-sdl --disable-gtk --disable-vnc --disable-spice --disable-curses --disable-opengl \
             --disable-kvm --disable-xen --disable-linux-aio --disable-linux-io-uring --disable-libusb \
