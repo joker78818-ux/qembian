@@ -23,6 +23,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
+import android.text.method.ScrollingMovementMethod
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -98,9 +99,14 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFF000000.toInt())
             setPadding(48, 96, 48, 48)
             textSize = 15f
+            isVerticalScrollBarEnabled = true
+            movementMethod = ScrollingMovementMethod.getInstance()
             val lastError = readLastError()
+            val qemuTail = readQemuLogTail()
             text = (if (lastError != null) "Last problem: $lastError\n\n" else "") +
-                "No Nokia 9210 bundle found.\n\n" +
+                (if (qemuTail != null) "QEMU log (tail):\n$qemuTail\n\n" else "") +
+                (if (lastError?.contains("died while starting") == true)
+                    "The phone didn't start.\n\n" else "No Nokia 9210 bundle found.\n\n") +
                 "Import one, then tap Retry — or tap \"Import bundle zip…\" and pick the\n" +
                 "downloaded artifact zip (no file-manager moving needed):\n\n" +
                 "• No PC: GitHub → Actions → \"Android 9210 firmware bundle\" → download the\n" +
@@ -112,8 +118,7 @@ class MainActivity : Activity() {
                 "  python3 android-9210/tools/make_bundle.py <firmware dir>\n" +
                 "  android-9210/tools/push_bundle.sh\n\n" +
                 "(android-9210/README.md)\n\nLooked in:\n" +
-                bundleRoots().joinToString("\n") { it.absolutePath } +
-                (readQemuLogTail()?.let { "\n\nQEMU log (tail):\n$it" } ?: "")
+                bundleRoots().joinToString("\n") { it.absolutePath }
         }
         val retry = Button(this).apply {
             text = "Retry"
@@ -265,7 +270,7 @@ class MainActivity : Activity() {
      *  the screen, no PC/logcat needed. */
     private fun readQemuLogTail(): String? = try {
         val f = File(filesDir, "devices/nokia9210/qemu.log")
-        if (f.isFile) f.readLines().takeLast(15).joinToString("\n").takeIf { it.isNotBlank() } else null
+        if (f.isFile) f.readLines().takeLast(20).joinToString("\n").takeIf { it.isNotBlank() } else null
     } catch (t: Throwable) {
         null
     }

@@ -23,6 +23,8 @@
 #include <android/log.h>
 #include <pthread.h>
 #include <sys/resource.h>
+#include <signal.h>
+#include <unistd.h>
 
 #define TAG "qembian9210"
 
@@ -37,6 +39,37 @@ int shm_unlink(const char *name)
 {
     errno = ENOSYS;
     return -1;
+}
+
+static FILE *qemu_logf;   /* the tee'd QEMU log, for the signal marker below */
+
+/* last words before a native death: appended straight to the log fd (write() is
+   async-signal-safe), so the tail distinguishes "QEMU printed a fatal error and exited"
+   from a silent signal death — and from a SIGKILL (OOM), which leaves no marker at all */
+static void log_signal_handler(int sig)
+{
+    if (qemu_logf) {
+        char msg[64];
+        const char *prefix = "\n=== qemu died from signal ";
+        size_t i = 0;
+        while (prefix[i]) {
+            msg[i] = prefix[i];
+            i++;
+        }
+        if (sig >= 10) {
+            msg[i++] = '0' + sig / 10;
+        }
+        msg[i++] = '0' + sig % 10;
+        msg[i++] = ' ';
+        msg[i++] = '=';
+        msg[i++] = '=';
+        msg[i++] = '=';
+        msg[i++] = '\n';
+        (void)!write(fileno(qemu_logf), msg, i);
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+    _exit(128 + sig);
 }
 
 /* ---- QEMU's stderr and stdout into logcat (one line per message) and a log file ---- */
@@ -55,6 +88,7 @@ static void *log_pump(void *arg)
         char path[512];
         if (snprintf(path, sizeof(path), "%s/devices/nokia9210/qemu.log", home) < (int)sizeof(path)) {
             logf = fopen(path, "w");
+            qemu_logf = logf;
         }
     }
     for (;;) {
@@ -94,6 +128,10 @@ static void *log_pump(void *arg)
 
 static void log_redirect(void)
 {
+    signal(SIGSEGV, log_signal_handler);
+    signal(SIGABRT, log_signal_handler);
+    signal(SIGBUS, log_signal_handler);
+    signal(SIGILL, log_signal_handler);
     int p[2];
     pthread_t t;
     if (pipe(p) == 0) {
