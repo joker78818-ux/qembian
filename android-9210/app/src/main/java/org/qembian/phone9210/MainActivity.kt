@@ -103,7 +103,8 @@ class MainActivity : Activity() {
             movementMethod = ScrollingMovementMethod.getInstance()
             val lastError = readLastError()
             val qemuTail = readQemuLogTail()
-            text = (if (lastError != null) "Last problem: $lastError\n\n" else "") +
+            text = "Build ${BuildConfig.GIT_HASH} (version ${BuildConfig.VERSION_NAME})\n\n" +
+                (if (lastError != null) "Last problem: $lastError\n\n" else "") +
                 (if (qemuTail != null) "QEMU log (tail):\n$qemuTail\n\n" else "") +
                 (if (lastError?.contains("died while starting") == true)
                     "The phone didn't start.\n\n" else "No Nokia 9210 bundle found.\n\n") +
