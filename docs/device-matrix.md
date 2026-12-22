@@ -81,6 +81,7 @@ instance's `[overrides.sim]`).
 | 5730, N79 (`nokia-5730-rm465`, `nokia-n79-rm348`) | S60 3rd FP2 | idle, menu | software | silent (RAPIDO stream format not declared) | - | |
 | 5800 (`nokia-5800-rm356`) | S60 5th | idle, menu, touch | software | silent (format not declared) | - | |
 | C6-00 (`nokia-c6-00-rm612`) | S60 5th | idle, menu, touch | software | silent (format not declared) | - | |
+| C6-01 (`nokia-c6-01-rm744`) | Symbian^3 | — | — | — | — | QEMU machine scaffold (`-M nokiac6`, OMAP3430): CPU + SDRAM + core-image load + UART3 console, peripherals logged; first board for this phone (docs/devices/nokia-c6-01-rm744/bring-up.md) |
 | N8 011.012 / 013.016 / 025.007 (`nokia-n8-rm596`, `-v13`, `-v25`) | Symbian^3, Anna | idle, apps | EGL/OpenVG/GLES on the host GPU, host composition | start-up tone, WAV/MP3 (RAPIDO ring on the host), key tones; no start-up tone patch | SIM, 3G registration, packet data, settings SMS stored | |
 | N8 Belle Refresh: stock, Delight 6.7, Reborn (`nokia-n8-rm596-v111`, `-delight`, `-reborn`) | Belle Refresh | idle, apps, browser | as above | as above | as above; browser over mobile data | Delight is the daily-driver firmware |
 | E6-00 (`nokia-e6-00-rm609`) | Belle Refresh | home screen with widgets after the first-boot wizard (2026-11-17) | as the N8 (host GL/VG, host composition) | - | - | 640x480 landscape, touch + QWERTY; the N8 Belle profile (docs/devices/nokia-e6-00-rm609/bring-up.md) |
@@ -122,6 +123,7 @@ Values from `models/<id>/device.toml` unless noted ([bring-up] = the device's no
 | N79 | RM-348 | nokia-n79-rm348 | S60 3rd FP2 | 9.3 | sym92 | ARM1136 / RAPIDO | multiple, paged, `syborg` | 128 MB |
 | 5800 XpressMusic | RM-356 | nokia-5800-rm356 | S60 5th | 9.4 | sym94 | ARM1136 / RAPIDO | multiple, paged, `syborg` | 128 MB |
 | C6-00 | RM-612 | nokia-c6-00-rm612 | S60 5th | 9.4 | sym94 | ARM1136 / RAPIDO | multiple, paged, `syborg` | 128 MB |
+| C6-01 | RM-744 | nokia-c6-01-rm744 | Symbian^3 | ^3 | symbian3 [unverified] | ARM Cortex-A8 / TI OMAP3430 | paged, `nokiac6` machine (bring-up) | 256 MB |
 | N8 | RM-596 | nokia-n8-rm596 | Symbian^3 PR1.0 | ^3 | symbian3 (our numbering + MutexWait92) | ARM1176 (ARMv6K) / RAPIDO + Broadcom BCM2727 | flexible, paged, `syborgfx` (profile key `memory_model` still says "multiple": see 4.3) | 256 MB (board 172 MB) |
 | N8 (013.016 Russia) | RM-596 | nokia-n8-rm596-v13 | Symbian^3 PR1.1 | ^3 | symbian3 | as above | as above | 256 MB |
 
