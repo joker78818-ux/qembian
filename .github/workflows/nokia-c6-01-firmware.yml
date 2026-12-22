@@ -281,8 +281,10 @@ jobs:
           emit "RM-718 stub entry path 5, ARM disassembly (image+0x740..0x840)" work/slice-s5.txt
           sed -n '/^ *ae0:/,/^ *bc0:/p' work/disasm-arm.txt > work/slice-s6.txt
           emit "RM-718 dc4 T[12]/T[10]/T[11] helpers, ARM disassembly (image+0xae0..0xbc0)" work/slice-s6.txt
-          sed -n '/^ *2780:/,/^ *2880:/p' work/disasm-arm.txt > work/slice-a.txt
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x2780 --stop-address=0x2880 work/slice.bin > work/slice-a.txt 2>>firmware.log
           emit "RM-718 wild-jump site, ARM disassembly (image+0x2780..0x2880)" work/slice-a.txt
+          { head -n 2 work/disasm-arm.txt; tail -n 3 work/disasm-arm.txt; grep -n '2780:' work/disasm-arm.txt | head -n 2; wc -c < work/slice.bin; } > work/dbg.txt 2>/dev/null
+          emit "DEBUG disasm-arm head/tail (one-run)" work/dbg.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):
@@ -354,7 +356,6 @@ jobs:
               print('head=+0x%x node4=+0x%x hops=%d [n+8]=0x%08x [n+12]=0x%08x sl=0x%08x tags22/13/10/0=%s'
                     % (hoff, node, hops, f8, f12, sl, others))
           PY
-          emit "RM-718 tag-list scan of core image (walk heads reaching tag 4)" work/scan.txt
           true
 
       - name: Smoke-boot on -M nokiac6 (bounded)
