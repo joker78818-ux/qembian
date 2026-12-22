@@ -67,7 +67,8 @@ class Machine(unittest.TestCase):
         s = BOARD.read_text()
         self.assertIn('#define C6_XLOAD_BASE   0xEB000000u', s)
         self.assertIn('"nokiac6.xloader"', s)
-        self.assertIn('0x003019e4u', s)   # tag-4 [n+12]: with [n+8]=ip=0, sl=[n+12]+[n+8]-0x300000 = 0x19e4
+        self.assertIn('0x30000000u', s)   # tag-4 [n+8]: writable SDRAM image copy base (sl = [n+12]+[n+8]-0x300000 lands in the mirror, not the XIP window)
+        self.assertIn('0x000019e4u', s)   # tag-4 [n+12]: context-struct offset within that copy (sl=0x300019e4)
         self.assertIn('memcpy(&p[0x778 / 4], nodes, sizeof(nodes));', s)
 
     def test_built_by_both_scripts(self):

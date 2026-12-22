@@ -249,8 +249,8 @@ jobs:
           emit "RM-718 stub entry code, ARM disassembly (image+0x1000..0x1140)" work/slice-e.txt
           sed -n '/^ *1d28:/,/^ *1e40:/p' work/disasm-arm.txt > work/slice-f.txt
           emit "RM-718 copy helper + panic loop, ARM disassembly (image+0x1d28..0x1e40)" work/slice-f.txt
-          sed -n '/^ *1a90:/,/^ *1b10:/p' work/disasm-arm.txt > work/slice-g.txt
-          emit "RM-718 panic spin + entry stamp, ARM disassembly (image+0x1a90..0x1b10)" work/slice-g.txt
+          sed -n '/^ *980:/,/^ *ac0:/p' work/disasm-arm.txt > work/slice-g.txt
+          emit "RM-718 setup A first call 0x980, ARM disassembly (image+0x980..0xac0)" work/slice-g.txt
           sed -n '/^ *1900:/,/^ *1a00:/p' work/disasm-arm.txt > work/slice-h.txt
           emit "RM-718 region pair-loop + entry jump, ARM disassembly (image+0x1900..0x1a00)" work/slice-h.txt
           true
