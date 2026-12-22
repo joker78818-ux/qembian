@@ -296,6 +296,7 @@ jobs:
               dump(out, 0x2040, 0x40)
               dump(out, 0x2d20, 0x40)
               dump(out, 0x32f0, 0x20)
+              dump(out, 0x11000, 0x100)
           PY
           emit "RM-718 image words at +0x2400..+0x2900 (config struct, dc4 table, region pairs)" work/hexdump.txt
           # Locate the tagged list the 0x1dbc walk dereferences at VA 0xeb000778: scan the image
