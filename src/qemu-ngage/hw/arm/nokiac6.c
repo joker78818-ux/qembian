@@ -227,21 +227,37 @@ static void nokiac6_init(MachineState *machine)
     memcpy(memory_region_get_ram_ptr(ctx), rom + 0x1000, 0x3000);
     memory_region_add_subregion_overlap(sys, 0x1000, ctx, 1);
     /*
-     * Traced window over the whole context span VA 0x1000..0x4000 (the overlay
-     * above, at priority 2): every context-RAM access logs. Started as the
-     * region-pair-table span 0x31e0..0x3300 to name who writes the [fp+16]
-     * word the entry path tail-jumps through at image+0x940; run 51179419948
-     * proved that span is never touched at all (nor is the sl+0x1800 memset
-     * at VA 0x31e4 reached), so widen to the full span: the entry path's
-     * [sl+..] stores then show their last access whatever the divergence is.
-     * Preloaded with the image words the overlay would have initialized the
-     * span with, so reads/writes behave as the overlay's did.
+     * Mirror of the context span at VA 0x30001000..0x30004000: on hardware the
+     * image also exists as a writable SDRAM copy at 0x30000000 and the context
+     * struct lives there — setup B (0x1cd8, called from setup A) re-derives
+     * sl = [tag4+8] + [tag4+12] - 0x300000 = 0x300019e4, after which every
+     * [sl+..] access (including the 0x1d64 tag-list copy dest sl+0x1088 and
+     * the entry path's sl+0x1800 memset) lands in this mirror, preloaded with
+     * the image words. Under the old VA-0-only overlay (tag4 split 0/0x3019e4)
+     * the copy overwrote XIP code at 0x2a6c..0x2ab4 — including 0x27f0's
+     * finish pop at 0x2aa0 — and boot slid through the copied tag bytes into
+     * the panic spin [run 51184786030: fetches at 0x2a94 read tag words].
+     * The VA-0 overlay above stays for the early stub phase (sl = ip+0x19e4
+     * with ip = 0, the dc4(9) assert).
+     */
+    MemoryRegion *ctxhi = g_new(MemoryRegion, 1);
+    memory_region_init_ram(ctxhi, NULL, "nokiac6.context-hi", 0x3000, &error_fatal);
+    memcpy(memory_region_get_ram_ptr(ctxhi), rom + 0x1000, 0x3000);
+    memory_region_add_subregion_overlap(sys, 0x30001000, ctxhi, 1);
+    /*
+     * Traced window over the mirror span at priority 2: every post-rebase
+     * context-RAM access logs (fetches stay on the silent ROM). Started as
+     * the pair-table span 0x31e0..0x3300 (run 51179419948: never touched),
+     * widened to the whole span so the entry path's [sl+..] stores and its
+     * sl+0x1800 memset show their last access whatever the divergence is.
+     * Preloaded with the image words the mirror would have initialized the
+     * span with, so reads/writes behave as the mirror's did.
      */
     {
         C6Unknown *tr = g_new0(C6Unknown, 1);
         hwaddr a;
 
-        tr->base = 0x1000;
+        tr->base = 0x30001000;
         tr->name = "nokiac6.trace";
         tr->mem = g_hash_table_new(g_direct_hash, g_direct_equal);
         tr->seen = g_hash_table_new(g_direct_hash, g_direct_equal);
@@ -253,7 +269,7 @@ static void nokiac6_init(MachineState *machine)
                                 GUINT_TO_POINTER(w));
         }
         memory_region_init_io(&tr->mr, NULL, &c6_unknown_ops, tr, "nokiac6.trace", 0x3000);
-        memory_region_add_subregion_overlap(sys, 0x1000, &tr->mr, 2);
+        memory_region_add_subregion_overlap(sys, 0x30001000, &tr->mr, 2);
     }
     /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at
@@ -264,8 +280,11 @@ static void nokiac6_init(MachineState *machine)
      * chain the walk consumes [V disasm/run 51149067722]. Node layout {tag, next-offset,
      * [+8], [+12]}; advance by [+4], tag 2 ends the list (returns NULL):
      *   tag 4 (helper 0x1cd8): sl = [n+12] + [n+8] - 0x300000 must equal ip+0x19e4 (the
-     *     dc4(9) assert at image+0x4a8). With ip = 0 (VA-0 XIP execution, see the flash
-     *     window above): [n+8] = 0 (image base), [n+12] = 0x3019e4 [I: split of the sum].
+     *     dc4(9) assert at image+0x4a8). Split as the hardware values imply [I]:
+     *     [n+8] = 0x30000000 (the writable SDRAM copy of the image the context
+     *     struct lives in), [n+12] = 0x19e4 (its offset) — an earlier split
+     *     (0 / 0x3019e4) put sl=0x19e4 in the XIP window, where the 0x1d64
+     *     list copy clobbered code at sl+0x1088 [run 51184786030].
      *   tags 22/13 (setup A): [n+8] is stored to context fields; no consumer sliced
      *     yet, so keep 0 [I].
      *   tag 10: [n+8] points at a 32-byte descriptor array in this window (0xEB000800)
@@ -284,7 +303,7 @@ static void nokiac6_init(MachineState *machine)
     {
         uint32_t *p = (uint32_t *)memory_region_get_ram_ptr(xload);
         static const uint32_t nodes[][4] = {
-            { 4,  0x10, 0x00000000u, 0x003019e4u },
+            { 4,  0x10, 0x30000000u, 0x000019e4u },
             { 22, 0x10, 0, 0 },
             { 13, 0x10, 0, 0 },
             { 10, 0x10, 0xeb000800u, 0 },
