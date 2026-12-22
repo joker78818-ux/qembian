@@ -150,12 +150,15 @@ K
         { grep -E 'error|FAILED' "$B/logs/qemu-build.log" | head -20; exit 1; }
     # the same link as the executable, as a shared library without system/main.c (ngage_android.c
     # starts it), so the app can load it
+    # -z max-page-size=16384: recent phones run 16 KB pages and dlopen rejects a 4 KB-aligned
+    # LOAD on them — the app then dies at the first Native.start, right after a bundle import
+    # (2026-12-22 "after import crashes")
     # (ninja keeps the response file of the link with -d keeprsp)
     rm -f "$BLD/qemu-system-arm"
     (cd "$BLD" && PATH="$B/tc:$PATH" ninja -d keeprsp qemu-system-arm > /dev/null)
     local CMD; CMD=$(cd "$BLD" && ninja -t commands qemu-system-arm | tail -1)
     sed -e 's#qemu-system-arm.p/system_main.c.o##g' -e 's#\(^\| \)-pie\( \|\$\)# #g' \
-        -e 's#-o qemu-system-arm\( \|\$\)#-shared -Wl,-soname,libqemu-ngage.so -o libqemu-ngage.so #' \
+        -e 's#-o qemu-system-arm\( \|\$\)#-shared -Wl,-soname,libqemu-ngage.so -Wl,-z,max-page-size=16384 -o libqemu-ngage.so #' \
         "$BLD/qemu-system-arm.rsp" > "$BLD/libqemu-ngage.rsp"
     CMD=$(echo "$CMD" | sed -e 's#@qemu-system-arm.rsp#@libqemu-ngage.rsp#')
     (cd "$BLD" && PATH="$B/tc:$PATH" eval "$CMD") > "$B/logs/qemu-link.log" 2>&1 || { tail -20 "$B/logs/qemu-link.log"; exit 1; }

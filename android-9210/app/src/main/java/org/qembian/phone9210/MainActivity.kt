@@ -23,9 +23,9 @@ import android.widget.TextView
 import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
-import java.io.ByteArrayInputStream
-import java.util.zip.ZipInputStream
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import kotlin.concurrent.thread
 
 /** The 9210, full screen landscape (android-9210/README.md). The bundle
@@ -34,15 +34,31 @@ import kotlin.concurrent.thread
  *  screendump -> PPM -> the ImageView, polled on a thread), draws the 9210's keyboards
  *  (KeyboardView) and forwards a hardware keyboard's keys (KeyMap). Android's back is eaten (Esc
  *  is a drawn 9210 key, on the button strip); Exit is the floating button. The manifest's
- *  configChanges keep a rotation from recreating this activity under the running QEMU. */
+ *  configChanges keep a rotation from recreating this activity under the running QEMU.
+ *
+ *  Failures on the import -> start path must never crash the app (2026-12-22: "after import
+ *  crashes" — the first phone start on a real device died with no explanation): every step
+ *  catches Throwable, persists the last problem to files/last-error.txt for the no-bundle
+ *  screen, and a start-marker breadcrumb (written just before Native.start, cleared by the
+ *  first screen frame) survives even a native abort so the next launch can say where it died. */
 class MainActivity : Activity() {
     private lateinit var screen: ImageView
-    private val softKeys = SoftKeyController { q, down -> Native.key(q, down) }
+    private val softKeys = SoftKeyController { q, down ->
+        try {
+            Native.key(q, down)
+        } catch (t: Throwable) {
+            Log.e("qembian9210", "key $q down=$down failed", t)
+        }
+    }
 
     @Volatile
     private var quitting = false
 
     private var started = false
+
+    /** True once Native.start has returned: a later failure must not offer a second start. */
+    @Volatile
+    private var nativeStarted = false
 
     private companion object {
         const val ARGS_NAME = "qemu-args.txt"
@@ -54,12 +70,19 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setDecorFitsSystemWindows(false)
         immersive()
+        // a start marker left behind means the previous process died while bringing QEMU up,
+        // before the first screen frame: show that instead of dying in a launch loop
+        val diedStarting = consumeStartMarker()
         val bundle = findBundle()
         Log.i("qembian9210", "bundle: $bundle")
-        if (bundle == null) {
-            showNoBundle()
-        } else {
-            startPhone(bundle)
+        when {
+            diedStarting != null -> {
+                noteError("the app died while starting the phone last time, before the first " +
+                    "screen frame:\n$diedStarting")
+                showNoBundle()
+            }
+            bundle == null -> showNoBundle()
+            else -> startPhone(bundle)
         }
     }
 
@@ -71,7 +94,9 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFF000000.toInt())
             setPadding(48, 96, 48, 48)
             textSize = 15f
-            text = "No Nokia 9210 bundle found.\n\n" +
+            val lastError = readLastError()
+            text = (if (lastError != null) "Last problem: $lastError\n\n" else "") +
+                "No Nokia 9210 bundle found.\n\n" +
                 "Import one, then tap Retry — or tap \"Import bundle zip…\" and pick the\n" +
                 "downloaded artifact zip (no file-manager moving needed):\n\n" +
                 "• No PC: GitHub → Actions → \"Android 9210 firmware bundle\" → download the\n" +
@@ -121,8 +146,22 @@ class MainActivity : Activity() {
         setContentView(col)
     }
 
+    /** startPhoneInner, guarded: any failure (including Errors like UnsatisfiedLinkError when
+     *  the native library will not load) becomes the no-bundle screen's Last problem text
+     *  instead of a crash. */
     private fun startPhone(bundle: File) {
         if (started) return
+        try {
+            startPhoneInner(bundle)
+        } catch (t: Throwable) {
+            Log.e("qembian9210", "starting the phone failed", t)
+            if (!nativeStarted) started = false
+            noteError("starting the phone: ${t.javaClass.simpleName}: ${t.message}")
+            showNoBundle()
+        }
+    }
+
+    private fun startPhoneInner(bundle: File) {
         started = true
         val data = File(filesDir, "devices/nokia9210").apply { mkdirs() }
         // a seeded C: (make_bundle.py --flash-from flash.img) becomes the phone's DataFlash once;
@@ -161,7 +200,21 @@ class MainActivity : Activity() {
             Gravity.TOP or Gravity.END))
         setContentView(root)
 
+        // refuse to launch QEMU into a bundle that cannot boot (a missing ROM aborts the native
+        // process outright): the error screen is recoverable, a SIGABRT is not
+        val rom = File(bundle, "rom/ROM.bin")
+        require(rom.isFile && rom.length() > 0) {
+            "the bundle at ${bundle.absolutePath} has no rom/ROM.bin (contents: " +
+                "${bundle.list()?.joinToString(", ")}) — re-import the bundle zip"
+        }
+        // breadcrumb for a native crash during start: consumed on the next launch (or cleared
+        // by the screen poll's first frame / a clean Exit)
+        startMarkerFile().writeText(
+            "bundle: ${bundle.absolutePath}\nrom: ${rom.absolutePath} (${rom.length()} bytes)\n" +
+                "args: ${args.joinToString(" ")}")
+        Log.i("qembian9210", "starting QEMU: ${args.joinToString(" ")}")
         Native.start(args.toTypedArray())
+        nativeStarted = true
         startScreenPoll(data)
     }
 
@@ -176,7 +229,48 @@ class MainActivity : Activity() {
         getExternalFilesDir(null),
     )
 
-    private fun findBundle(): File? = BundleFinder.find(bundleRoots())
+    private fun findBundle(): File? = try {
+        BundleFinder.find(bundleRoots())
+    } catch (t: Throwable) {
+        Log.e("qembian9210", "bundle search failed", t)
+        null
+    }
+
+    /** The last failure, persisted so it survives a crash and can be read back on the
+     *  no-bundle screen next launch (logcat tag qembian9210 has the stack traces). */
+    private fun noteError(msg: String) {
+        Log.e("qembian9210", msg)
+        try {
+            lastErrorFile().writeText(msg)
+        } catch (t: Throwable) {
+            // reporting must never crash either
+        }
+    }
+
+    private fun readLastError(): String? = try {
+        lastErrorFile().takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun lastErrorFile() = File(filesDir, "last-error.txt")
+
+    /** The "QEMU is starting" breadcrumb: written just before Native.start, deleted by the
+     *  screen poll on the first frame and by a clean Exit. Finding it at launch means the
+     *  previous process died during the start (native abort, library load failure, ...). */
+    private fun startMarkerFile() = File(filesDir, "start-marker.txt")
+
+    private fun consumeStartMarker(): String? {
+        val f = startMarkerFile()
+        if (!f.isFile) return null
+        val text = try {
+            f.readText()
+        } catch (t: Throwable) {
+            ""
+        }
+        f.delete()
+        return text.ifBlank { "(unreadable marker)" }
+    }
 
     /** The picked bundle zip (the no-PC import): read it, unwrap the GitHub artifact's
      *  zip-in-a-zip if needed, and extract the bundle into internal files/bundles/nokia9210/ —
@@ -187,11 +281,12 @@ class MainActivity : Activity() {
         if (requestCode != REQ_IMPORT_ZIP || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         thread(name = "bundle-import") {
-            val err = try {
+            // Throwable, not Exception: an OutOfMemoryError here must surface as text, not a crash
+            val err: Throwable? = try {
                 importBundleZip(uri)
                 null
-            } catch (e: Exception) {
-                e.message ?: e.toString()
+            } catch (t: Throwable) {
+                t
             }
             runOnUiThread {
                 if (err == null) {
@@ -200,58 +295,87 @@ class MainActivity : Activity() {
                     if (b != null) {
                         startPhone(b)
                     } else {
-                        Toast.makeText(this, "Imported, but no bundle found — see README", Toast.LENGTH_LONG).show()
+                        noteError("imported, but no bundle found afterwards (looked in: " +
+                            bundleRoots().joinToString(", ") { it.absolutePath } + ")")
+                        showNoBundle()
                     }
                 } else {
-                    Toast.makeText(this, "Import failed: $err", Toast.LENGTH_LONG).show()
+                    Log.e("qembian9210", "bundle import failed", err)
+                    noteError("importing the bundle zip: ${err.javaClass.simpleName}: ${err.message}")
+                    showNoBundle()
                 }
             }
         }
     }
 
     private fun importBundleZip(uri: Uri) {
-        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalArgumentException("cannot read the picked file")
-        val target = File(filesDir, "bundles/nokia9210").apply { mkdirs() }
-        if (importZip(bytes, target)) return
-        // the GitHub artifact download wraps our bundle zip in another zip: unwrap one level
-        ZipInputStream(ByteArrayInputStream(bytes)).use { outer ->
-            var e = outer.nextEntry
-            while (e != null && !e.name.endsWith(".zip")) {
-                outer.closeEntry()
-                e = outer.nextEntry
-            }
-            if (e != null && importZip(outer.readBytes(), target)) return
+        // streamed to a temp file first: the picked zip (and its contents) never sit in the heap
+        // as byte arrays — that was one OutOfMemoryError away from a crash during import
+        val picked = File(cacheDir, "import-bundle.zip")
+        val inner = File(cacheDir, "import-bundle-inner.zip")
+        try {
+            picked.delete()
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IllegalArgumentException("cannot read the picked file")
+            input.use { ins -> picked.outputStream().use { ins.copyTo(it) } }
+            Log.i("qembian9210", "picked zip: ${picked.length()} bytes")
+            val target = File(filesDir, "bundles/nokia9210").apply { mkdirs() }
+            if (extractBundleZip(picked, target)) return
+            // the GitHub artifact download wraps our bundle zip in another zip: unwrap one level
+            inner.delete()
+            if (extractNestedZip(picked, inner) && extractBundleZip(inner, target)) return
+            throw IllegalArgumentException(
+                "no qemu-args.txt in that zip — pick the downloaded nokia9210-bundle artifact zip")
+        } finally {
+            picked.delete()
+            inner.delete()
         }
-        throw IllegalArgumentException("no qemu-args.txt in that zip — pick the nokia9210-bundle artifact zip")
     }
 
-    /** Extracts a bundle zip into [target]: finds the entry ending in qemu-args.txt, strips its
-     *  prefix (nokia9210/) from every entry under it, and writes the rest (rom/ROM.bin,
-     *  bundle.json, flash.img) beside it. True when qemu-args.txt was among the entries. */
-    private fun importZip(bytes: ByteArray, target: File): Boolean {
-        val entries = mutableListOf<Pair<String, ByteArray>>()
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zin ->
-            var e = zin.nextEntry
-            while (e != null) {
-                if (!e.isDirectory) entries.add(e.name.replace('\\', '/') to zin.readBytes())
-                zin.closeEntry()
-                e = zin.nextEntry
+    /** Extracts the bundle found in [zip] into [target]: the entry ending in qemu-args.txt sets
+     *  the prefix (nokia9210/) stripped from every entry under it; the rest (rom/ROM.bin,
+     *  bundle.json, flash.img) lands beside it, streamed entry by entry. True when
+     *  qemu-args.txt was among the entries. */
+    private fun extractBundleZip(zip: File, target: File): Boolean {
+        val sep = 92.toChar()   // backslash, normalized to / (zip entries should already use /)
+        ZipFile(zip).use { zf ->
+            val entries = mutableListOf<ZipEntry>()
+            val en = zf.entries()
+            while (en.hasMoreElements()) entries.add(en.nextElement())
+            val argsEntry = entries.firstOrNull {
+                it.name.replace(sep, '/').endsWith(ARGS_NAME)
+            } ?: return false
+            val prefix = argsEntry.name.replace(sep, '/').removeSuffix(ARGS_NAME)
+            val base = target.canonicalPath
+            for (e in entries) {
+                val name = e.name.replace(sep, '/')
+                if (e.isDirectory || !name.startsWith(prefix)) continue
+                val rel = name.removePrefix(prefix)
+                if (rel.isEmpty()) continue
+                val out = File(target, rel)
+                if (!out.canonicalPath.startsWith(base + File.separator)) continue   // zip-slip guard
+                out.parentFile?.mkdirs()
+                zf.getInputStream(e).use { ins -> out.outputStream().use { ins.copyTo(it) } }
+                Log.i("qembian9210", "extracted $name -> ${out.absolutePath} (${out.length()} bytes)")
             }
         }
-        val argsEntry = entries.firstOrNull { it.first.endsWith(ARGS_NAME) } ?: return false
-        val prefix = argsEntry.first.removeSuffix(ARGS_NAME)
-        val base = target.canonicalPath
-        for ((name, data) in entries) {
-            if (!name.startsWith(prefix)) continue
-            val rel = name.removePrefix(prefix)
-            if (rel.isEmpty()) continue
-            val out = File(target, rel)
-            if (!out.canonicalPath.startsWith(base + File.separator)) continue   // zip-slip guard
-            out.parentFile?.mkdirs()
-            out.writeBytes(data)
-        }
         return true
+    }
+
+    /** Copies the first *.zip entry of [outer] to [innerFile]; false when there is none. */
+    private fun extractNestedZip(outer: File, innerFile: File): Boolean {
+        ZipFile(outer).use { zf ->
+            val en = zf.entries()
+            while (en.hasMoreElements()) {
+                val e = en.nextElement()
+                if (!e.isDirectory && e.name.replace(92.toChar(), '/').endsWith(".zip")) {
+                    zf.getInputStream(e).use { ins -> innerFile.outputStream().use { ins.copyTo(it) } }
+                    Log.i("qembian9210", "unwrapped ${e.name}: ${innerFile.length()} bytes")
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /** The screen, the way the desktop window gets it (eka1/tools/ngage_phone.py): ask QEMU for a
@@ -262,34 +386,55 @@ class MainActivity : Activity() {
         thread(name = "screen-poll") {
             val qmp = QmpSocket(File(data, "qmp.sock").absolutePath)
             var connected = false
+            var firstFrame = true
             while (!quitting) {
-                if (!connected) {
-                    connected = qmp.connect()
+                try {
                     if (!connected) {
-                        Thread.sleep(500)
+                        connected = qmp.connect()
+                        if (!connected) {
+                            Thread.sleep(500)
+                            continue
+                        }
+                    }
+                    val ok = try {
+                        qmp.screendump(ppm.absolutePath)
+                    } catch (e: Exception) {
+                        false
+                    }
+                    if (!ok) {
+                        connected = false
+                        qmp.close()
                         continue
                     }
-                }
-                val ok = try {
-                    qmp.screendump(ppm.absolutePath)
-                } catch (e: Exception) {
-                    false
-                }
-                if (!ok) {
+                    val img = try {
+                        Ppm.decode(ppm.readBytes())
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (img != null) {
+                        val bmp = Bitmap.createBitmap(img.argb, img.w, img.h, Bitmap.Config.ARGB_8888)
+                        runOnUiThread { if (!quitting) screen.setImageBitmap(bmp) }
+                        if (firstFrame) {
+                            firstFrame = false
+                            // the phone is up: clear the start breadcrumb and any old error
+                            startMarkerFile().delete()
+                            lastErrorFile().delete()
+                            Log.i("qembian9210", "first screen frame (${img.w}x${img.h})")
+                        }
+                    }
+                    Thread.sleep(150)
+                } catch (t: Throwable) {
+                    // a poll failure must never take the app down with the phone still booting
+                    if (t is InterruptedException) break
+                    Log.e("qembian9210", "screen poll", t)
                     connected = false
                     qmp.close()
-                    continue
+                    try {
+                        Thread.sleep(300)
+                    } catch (ie: InterruptedException) {
+                        break
+                    }
                 }
-                val img = try {
-                    Ppm.decode(ppm.readBytes())
-                } catch (e: Exception) {
-                    null
-                }
-                if (img != null && !quitting) {
-                    val bmp = Bitmap.createBitmap(img.argb, img.w, img.h, Bitmap.Config.ARGB_8888)
-                    runOnUiThread { if (!quitting) screen.setImageBitmap(bmp) }
-                }
-                Thread.sleep(150)
             }
         }
     }
@@ -299,9 +444,13 @@ class MainActivity : Activity() {
      *  matrix bit is already set). Unmapped keys (volume, the phone's own) are left alone. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val qcode = KeyMap.androidKeyToQcode(event.keyCode) ?: return super.dispatchKeyEvent(event)
-        when (event.action) {
-            KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) Native.key(qcode, true)
-            KeyEvent.ACTION_UP -> Native.key(qcode, false)
+        try {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) Native.key(qcode, true)
+                KeyEvent.ACTION_UP -> Native.key(qcode, false)
+            }
+        } catch (t: Throwable) {
+            Log.e("qembian9210", "hardware key $qcode failed", t)
         }
         return true
     }
@@ -314,7 +463,12 @@ class MainActivity : Activity() {
     private fun quitAll() {
         if (quitting) return
         quitting = true
-        Native.quit()
+        startMarkerFile().delete()   // a clean exit is not a died-while-starting
+        try {
+            Native.quit()
+        } catch (t: Throwable) {
+            Log.e("qembian9210", "quit failed", t)
+        }
         // QEMU exits the process when its main loop ends (ngage_android.c); make sure we still go
         // away if the machine ignores the shutdown request.
         Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 2000)

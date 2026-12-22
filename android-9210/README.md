@@ -155,6 +155,7 @@ with the factory-fresh command above to reseed). The APK itself updates independ
 | `several .130 files …` | name the main file with `--main` (step 3) |
 | `is N bytes, not a 9210 DataFlash` | the `--flash-from` file is not a kept 9210 C: (must be 4,325,376 bytes); boot the desktop phone first so it creates a real one |
 | app shows "No Nokia 9210 bundle" | bundle not imported yet — use the screen's **Import bundle zip…** with the downloaded artifact zip (the reliable no-PC route), or imported by a release (non-debuggable) build where `run-as` fails — install `assembleDebug` and redo step 4; manual placement: `.../files/bundles/nokia9210/qemu-args.txt` with `rom/ROM.bin` beside it (the screen lists the paths it searched, logcat `qembian9210` shows the found path) |
+| app crashes right after importing / starting the phone | install the newest APK: the native library is now 16 KB-page aligned for recent phones, and every import/start failure is reported on the no-bundle screen's "Last problem" text instead of crashing (a crash during QEMU start leaves a marker the next launch explains — bundle path, ROM path/size, args); with a PC, `adb logcat -s qembian9210` has the stack traces |
 | long black screen on first start | normal: the DataFlash scan/format (minutes); watch logcat, don't kill the app |
 | wizard doesn't advance | OK is the drawn **OK** button (F1, top-left of the strip); a hardware keyboard's F1 works too |
 
