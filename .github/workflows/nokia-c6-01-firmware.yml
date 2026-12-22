@@ -275,6 +275,12 @@ jobs:
           emit "RM-718 XIP install wrapper, ARM disassembly (image+0x18e0..0x1a00)" work/slice-i.txt
           sed -n '/^ *200:/,/^ *340:/p' work/disasm-arm.txt > work/slice-j.txt
           emit "RM-718 stub entry region, ARM disassembly (image+0x200..0x340)" work/slice-j.txt
+          sed -n '/^ *980:/,/^ *a80:/p' work/disasm-arm.txt > work/slice-k.txt
+          emit "RM-718 MMU setup entry, ARM disassembly (image+0x980..0xa80)" work/slice-k.txt
+          sed -n '/^ *a80:/,/^ *b80:/p' work/disasm-arm.txt > work/slice-l.txt
+          emit "RM-718 MMU setup DACR/SCTLR, ARM disassembly (image+0xa80..0xb80)" work/slice-l.txt
+          sed -n '/^ *b80:/,/^ *c80:/p' work/disasm-arm.txt > work/slice-m.txt
+          emit "RM-718 MMU setup TTBR, ARM disassembly (image+0xb80..0xc80)" work/slice-m.txt
           python3 - <<'PY' > work/hexdump.txt
           data = open('work/core.bin', 'rb').read()
           for base in (0x0, 0x700, 0x1ad0):
@@ -285,9 +291,9 @@ jobs:
           PY
           emit "RM-718 image words at +0x0..+0x100, +0x700..+0x800, +0x1ad0..+0x1bd0" work/hexdump.txt
           # Locate the tagged list the 0x1dbc walk dereferences at VA 0xeb000778: scan the image
-          # for heads from which walk(tag=4) succeeds (no filter on the derived context base
-          # sl=[node+8]+[node+12]-0x300000), report every head reaching tag 4 ranked by how
-          # many of tags 22/13/10/0 are reachable from the same head, then by chain length.
+          # for heads from which walk(tag=4) succeeds, rank by whether the derived context base
+          # sl=[node+8]+[node+12]-0x300000 lands in a plausible window (0x30000000 pre-rebase or
+          # 0xF0000000 post-rebase), then by how many of tags 22/13/10/0 are reachable.
           python3 - <<'PY' > work/scan.txt
           import struct
           data = open('work/core.bin', 'rb').read()
@@ -303,7 +309,7 @@ jobs:
                   tag, nxt, ptr = words[i], words[i+1], words[i+2]
                   if tag == 3:
                       noff = None
-                      for cand in (ptr - W, ptr - 0x80000000, ptr - 0xF8000000, ptr):
+                      for cand in (ptr - W, ptr - 0x80000000, ptr - 0xF8000000, ptr - 0xF0000000, ptr - 0x30000000, ptr):
                           if 0 <= cand <= lim - 12 and not cand & 3:
                               noff = cand
                               break
@@ -329,11 +335,12 @@ jobs:
               f8, f12 = words[i+2], words[i+3]
               sl = (f8 + f12 - 0x300000) & 0xFFFFFFFF
               others = ''.join('Y' if walk(hoff, t, W)[0] is not None else '-' for t in (22, 13, 10, 0))
-              cands.append((others.count('Y'), hops, hoff, node, f8, f12, sl, others))
-          cands.sort(key=lambda c: (-c[0], -c[1]))
-          print('walk heads reaching tag4 (first-tag<=0x100000): %d; top %d (tags matched desc, hops desc):'
-                % (len(cands), min(30, len(cands))))
-          for _, hops, hoff, node, f8, f12, sl, others in cands[:30]:
+              sl_ok = 1 if (0x30000000 <= sl < 0x32000000 or 0xF0000000 <= sl < 0xF1000000) else 0
+              cands.append((sl_ok, others.count('Y'), hops, hoff, node, f8, f12, sl, others))
+          cands.sort(key=lambda c: (-c[0], -c[1], -c[2]))
+          print('walk heads reaching tag4: %d (sl-plausible: %d); top %d (sl-plausible, tags matched, hops desc):'
+                % (len(cands), sum(1 for c in cands if c[0]), min(30, len(cands))))
+          for _, _, hops, hoff, node, f8, f12, sl, others in cands[:30]:
               print('head=+0x%x node4=+0x%x hops=%d [n+8]=0x%08x [n+12]=0x%08x sl=0x%08x tags22/13/10/0=%s'
                     % (hoff, node, hops, f8, f12, sl, others))
           PY

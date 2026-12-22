@@ -104,6 +104,17 @@ sliced as well). Operational note: GitHub keeps only the first ~10 annotations p
 dropped the hexdump/scan emits in run 51143162169; evidence emits are now split across two
 steps, and the tag-list scan is rerun unfiltered with a wider first-tag prefilter.
 
+Entry-slice follow-up (run 51144639885) [V disasm/scan]: entry at 0x200 sets SVC mode, derives
+`ip` = image base (position-independent) and calls 0x1b0c **first**; the context-field init at
+0x220+ (`[sl+20] = sl+0x1900` region table built at runtime from ROM pairs) runs only after it
+returns. The widened CP15 annotation shows the MMU bring-up in the entry region: DACR write at
+0xa80, TTBR0/TTBR1/TTBCR at 0xbfc/0xc00/0xc08, SCTLR at 0xa78 — around helper 0x980, which the
+0x1b0c flow calls before the walk. No table-build writes appear in the QEMU trace, so under
+reset state that path evidently skips/short-circuits (next slices: 0x980..0xc80). Scan v3
+(2555 tag-4-reaching heads) is dominated by small-int noise patterns (`sl=0xffd00003`); the
+real head must be ranked by `sl` plausibility (0x30000000 window pre-rebase, or 0xF0000000
+post-rebase) — scan v4, plus wider tag-3 pointer bases.
+
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no
