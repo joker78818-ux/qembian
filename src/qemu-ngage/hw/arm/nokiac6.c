@@ -160,9 +160,11 @@ static void c6_pcsample_cb(void *opaque)
     uint32_t lr = cpu ? cpu->env.regs[14] : 0;
     uint32_t sl = cpu ? cpu->env.regs[10] : 0;
     uint32_t sp = cpu ? cpu->env.regs[13] : 0;
+    uint32_t r0 = cpu ? cpu->env.regs[0] : 0;
+    uint32_t fp = cpu ? cpu->env.regs[11] : 0;
 
-    qemu_log_mask(LOG_UNIMP, "nokiac6.pcsample: R %08x 4 %08x pc=%08x lr=%08x sl=%08x sp=%08x\n",
-                  pc, pc, pc, lr, sl, sp);
+    qemu_log_mask(LOG_UNIMP, "nokiac6.pcsample: R %08x 4 %08x pc=%08x lr=%08x sl=%08x sp=%08x r0=%08x fp=%08x\n",
+                  pc, pc, pc, lr, sl, sp, r0, fp);
     timer_mod(c6_pcsample_timer,
               qemu_clock_get_ns(QEMU_CLOCK_HOST) + c6_pcsample_ms * 1000000ULL);
 }
@@ -225,30 +227,33 @@ static void nokiac6_init(MachineState *machine)
     memcpy(memory_region_get_ram_ptr(ctx), rom + 0x1000, 0x3000);
     memory_region_add_subregion_overlap(sys, 0x1000, ctx, 1);
     /*
-     * Traced window over the region-pair tables the entry path builds at [sl+24]
-     * (VA 0x31e4) and [sl+20] (VA 0x32e4): the path's tail jump at image+0x940
-     * loads its target word from [fp+16] in this span and currently jumps to VA 8
-     * (sampler lr=8 at the panic spin, run 51175747401). Route the span through
-     * the logging stand-in, preloaded with the image words the RAM overlay would
-     * have initialized it with, to name who writes that word.
+     * Traced window over the whole context span VA 0x1000..0x4000 (the overlay
+     * above, at priority 2): every context-RAM access logs. Started as the
+     * region-pair-table span 0x31e0..0x3300 to name who writes the [fp+16]
+     * word the entry path tail-jumps through at image+0x940; run 51179419948
+     * proved that span is never touched at all (nor is the sl+0x1800 memset
+     * at VA 0x31e4 reached), so widen to the full span: the entry path's
+     * [sl+..] stores then show their last access whatever the divergence is.
+     * Preloaded with the image words the overlay would have initialized the
+     * span with, so reads/writes behave as the overlay's did.
      */
     {
         C6Unknown *tr = g_new0(C6Unknown, 1);
         hwaddr a;
 
-        tr->base = 0x31e0;
+        tr->base = 0x1000;
         tr->name = "nokiac6.trace";
         tr->mem = g_hash_table_new(g_direct_hash, g_direct_equal);
         tr->seen = g_hash_table_new(g_direct_hash, g_direct_equal);
-        for (a = 0x31e0; a < 0x3300; a += 4) {
+        for (a = 0x1000; a < 0x4000; a += 4) {
             uint32_t w;
 
             memcpy(&w, rom + a, 4);
-            g_hash_table_insert(tr->mem, GUINT_TO_POINTER((guint)(a - 0x31e0)),
+            g_hash_table_insert(tr->mem, GUINT_TO_POINTER((guint)(a - 0x1000)),
                                 GUINT_TO_POINTER(w));
         }
-        memory_region_init_io(&tr->mr, NULL, &c6_unknown_ops, tr, "nokiac6.trace", 0x120);
-        memory_region_add_subregion_overlap(sys, 0x31e0, &tr->mr, 2);
+        memory_region_init_io(&tr->mr, NULL, &c6_unknown_ops, tr, "nokiac6.trace", 0x3000);
+        memory_region_add_subregion_overlap(sys, 0x1000, &tr->mr, 2);
     }
     /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at
