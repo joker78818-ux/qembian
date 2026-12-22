@@ -47,25 +47,46 @@ static int qemu_log_fd = -1;   /* QEMU's stderr target, and the signal marker's 
 /* last words before a native death: appended straight to the log fd (write() is
    async-signal-safe), so the tail distinguishes "QEMU printed a fatal error and exited"
    from a silent signal death — and from a SIGKILL (OOM), which leaves no marker at all */
-static void log_signal_handler(int sig)
+static void log_signal_handler(int sig, siginfo_t *info, void *uctx)
 {
+    (void)uctx;
     if (qemu_log_fd >= 0) {
-        char msg[64];
-        const char *prefix = "\n=== qemu died from signal ";
+        char msg[128];
+        const char *p1 = "\n=== qemu died from signal ";
         size_t i = 0;
-        while (prefix[i]) {
-            msg[i] = prefix[i];
+        while (p1[i]) {
+            msg[i] = p1[i];
             i++;
         }
         if (sig >= 10) {
             msg[i++] = '0' + sig / 10;
         }
         msg[i++] = '0' + sig % 10;
-        msg[i++] = ' ';
-        msg[i++] = '=';
-        msg[i++] = '=';
-        msg[i++] = '=';
-        msg[i++] = '\n';
+        const char *p2 = " at 0x";
+        while (*p2) {
+            msg[i++] = *p2++;
+        }
+        uintptr_t addr = info ? (uintptr_t)info->si_addr : 0;
+        for (int sh = 60; sh >= 0; sh -= 4) {
+            unsigned d = (addr >> sh) & 0xf;
+            msg[i++] = d < 10 ? '0' + d : 'a' + d - 10;
+        }
+        const char *p3 = " insn ";
+        while (*p3) {
+            msg[i++] = *p3++;
+        }
+        uint32_t insn = 0;
+        if (sig == SIGILL && addr) {   /* si_addr is the faulting instruction: safe to read */
+            insn = *(volatile uint32_t *)(uintptr_t)addr;
+        }
+        for (int sh = 28; sh >= 0; sh -= 4) {
+            unsigned d = (insn >> sh) & 0xf;
+            msg[i++] = d < 10 ? '0' + d : 'a' + d - 10;
+        }
+        const char *p4 = " ===\n";
+        while (*p4) {
+            msg[i++] = *p4++;
+        }
         (void)!write(qemu_log_fd, msg, i);
     }
     signal(sig, SIG_DFL);
@@ -103,10 +124,14 @@ static void *log_pump(void *arg)
 
 static void log_redirect(void)
 {
-    signal(SIGSEGV, log_signal_handler);
-    signal(SIGABRT, log_signal_handler);
-    signal(SIGBUS, log_signal_handler);
-    signal(SIGILL, log_signal_handler);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = log_signal_handler;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGILL, &sa, NULL);
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+    sigaction(SIGABRT, &sa, NULL);
     /* stderr straight into the log file (synchronous kernel writes): a pump thread racing
        QEMU's exit(1) after a fast machine-init failure loses the contents — the fatal message
        sat in an undrained pipe when the process died (2026-12-22: log file missing/empty) */

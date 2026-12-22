@@ -88,7 +88,10 @@ deps() {
 toolchain() {
     local d="$B/tc"; mkdir -p "$d"
     # wrappers, not links: the NDK's clang scripts find clang next to themselves
-    # (-march=armv8.2-a: LSE atomics, every phone since 2018; QEMU's TLB and locks use them constantly)
+    # (QEMU is built -march=armv8-a below: LSE atomics and FP16 are OPTIONAL v8.1/v8.2
+    # extensions, absent on every Cortex-A53/A72-class phone — QEMU's atomics take a SIGILL
+    # there on the first instruction, 2026-12-22; baseline LL/SC atomics work everywhere and
+    # runtime probing (glibc ifuncs, TCG's HWCAP checks) still finds the fast paths)
     printf '#!/bin/sh\nexec "%s" --target=aarch64-linux-android%s "$@"\n' "$TC/bin/clang" "$API" > "$d/aarch64-linux-android-cc"
     printf '#!/bin/sh\nexec "%s" --target=aarch64-linux-android%s "$@"\n' "$TC/bin/clang++" "$API" > "$d/aarch64-linux-android-c++"
     chmod +x "$d/aarch64-linux-android-cc" "$d/aarch64-linux-android-c++"
@@ -130,8 +133,8 @@ K
     if [ ! -f "$BLD/build.ninja" ]; then
         (cd "$BLD" && PATH="$B/tc:$PATH" "$SRC/configure" --cross-prefix=aarch64-linux-android- \
             --cc=aarch64-linux-android-cc --cxx=aarch64-linux-android-c++ --host-cc=cc \
-            "--extra-cflags=-fPIC -march=armv8.2-a -include $ROOT/android-9210/native/include/android_compat.h" \
-            "--extra-cxxflags=-fPIC -march=armv8.2-a" --disable-pie --enable-lto \
+            "--extra-cflags=-fPIC -march=armv8-a -include $ROOT/android-9210/native/include/android_compat.h" \
+            "--extra-cxxflags=-fPIC -march=armv8-a" --disable-pie --enable-lto \
             --target-list=arm-softmmu --disable-docs --disable-tools --disable-guest-agent --disable-werror \
             --disable-sdl --disable-gtk --disable-vnc --disable-spice --disable-curses --disable-opengl \
             --disable-kvm --disable-xen --disable-linux-aio --disable-linux-io-uring --disable-libusb \
