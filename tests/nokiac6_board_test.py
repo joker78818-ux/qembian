@@ -45,14 +45,17 @@ class Machine(unittest.TestCase):
         self.assertIn('arm-none-eabi-objdump', wf)
 
     def test_flash_alias(self):
-        """the first trace read/wrote physical 0x00..0x28 (GPMC CS0 XIP): the image sits at
-        physical 0 as its own writable RAM copy (VA-0 XIP execution; the context struct at
-        image+0x19e4 must be writable, and a shared alias of the SDRAM backing corrupted
-        header words)"""
+        """the first trace read/wrote physical 0x00..0x28 (GPMC CS0 XIP): the image is a ROM
+        region at physical 0 (writes dropped; a writable alias corrupted header words), with
+        a writable RAM overlay at VA 0x1000..0x4000 for the context struct the walk derives
+        at image+0x19e4 (a fully writable window let the entry stub's VA 0x00..0x28 writes
+        persist into the executed copy and boot slid in Thumb)"""
         s = BOARD.read_text()
         self.assertIn('#define C6_FLASH_BASE   0x00000000u', s)
-        self.assertIn('memory_region_init_ram(flash, NULL, "nokiac6.flash", len, &error_fatal)', s)
-        self.assertNotIn('memory_region_init_rom(flash', s)
+        self.assertIn('memory_region_init_rom(flash, NULL, "nokiac6.flash", len, &error_fatal)', s)
+        self.assertNotIn('memory_region_init_ram(flash', s)
+        self.assertIn('"nokiac6.context"', s)
+        self.assertIn('memory_region_add_subregion_overlap(sys, 0x1000, ctx, 1);', s)
 
     def test_xloader_list(self):
         """setup code walks a tagged list at VA 0xEB000778 with the MMU off (X-loader-built,

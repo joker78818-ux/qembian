@@ -156,14 +156,17 @@ saves MIDR/SCTLR, then walks tags 22/13/10 storing `[node+8]` to `sl+0x1000+92`,
 `mov lr,#idx` (which sets the panic code on return). The TTBR function (T[13] = 0xbdc) is
 dispatched from the relocator at 0x176c, before the `sl` rebase to 0xF0000000. Scan v5
 (1024-hop walks, pointer-like ranking) still finds no plausible verbatim list: the X-loader
-builds it. Modelling (this change): the flash window is now a separate writable RAM copy —
-traces show VA-0 XIP execution (`ip` = 0), so the context struct at image+0x19e4 lives in
-that window and must be writable; the backing stays separate from the SDRAM copy (the early
-alias corruption was the shared backing) — and the board synthesizes the minimal
-4/22/13/10/2 tagged chain at PA 0xEB000778 (tag-4 fields split [n+8]=ip,
-[n+12]=0x3019e4 so `sl` lands on image+0x19e4; tag values the walk merely stores are 0
-pending a sliced consumer). Next evidence: the boot trace past the walk, the unsliced entry
-stub at image+0x1000, and the context template at +0x1900.
+builds it. Modelling: traces show VA-0 XIP execution (`ip` = 0), so the context struct at image+0x19e4
+lives inside the flash window and must be writable RAM — but a fully writable window breaks
+the entry stub (its pair-compaction writes at VA 0x00..0x28 persist in the executed copy and
+boot diverges before the vector stamp into a Thumb slide at 0xEB010000, run 51152985686), so
+the window stays ROM with a writable RAM overlay over VA 0x1000..0x4000. The board also
+synthesizes the minimal 4/22/13/10/2 tagged chain at PA 0xEB000778 (tag-4 fields split
+[n+8]=ip, [n+12]=0x3019e4 so `sl` lands on image+0x19e4; tag values the walk merely stores
+are 0 pending a sliced consumer). The context template at image+0x19e4 is code (the region
+builder), not a data template: the struct overlaps image bytes by design, as in the SDRAM
+copy on hardware. Next evidence: the boot trace past the walk, and the entry function
+around image+0xf40..0x1030.
 
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
@@ -200,7 +203,8 @@ confirmed from a real RM-718 image — the first trace will show whether the ass
 
 | Address | Block | State |
 |---|---|---|
-| 0x00000000 | GPMC CS0 flash window | model: separate writable RAM copy of the image, image-sized (the `rom=` image XIP; execution runs at VA 0 and the context struct at image+0x19e4 must be writable; separate backing from the SDRAM copy avoids the shared-alias header corruption) [V run: stub accesses at 0x00..0x28, then a branch into it; a writable alias corrupted header words and boot escaped to 0xeb000774; as ROM the trace dropped to 51 accesses] |
+| 0x00000000 | GPMC CS0 flash window | model: ROM copy of the image, image-sized, writes dropped (the `rom=` image XIP; a writable alias corrupted header words and boot escaped to 0xeb000774; a fully writable copy let the entry stub's VA 0x00..0x28 writes persist and boot slid in Thumb at 0xEB010000 — hence the overlay row below) [V run 51152985686] |
+| 0x00001000 | context overlay | model: writable RAM copy over VA 0x1000..0x4000, above the ROM (the context struct at image+0x19e4; execution is XIP at VA 0 so `sl` = 0x19e4 lands here) [V disasm dc4(9) assert] |
 | 0x80000000 | SDRAM CS0, 256 MB | model: RAM + the `rom=` image [TRM base; size from the phone's spec] |
 | 0xEB000000 | X-loader descriptor window | model: 64 KiB RAM with a synthesized tagged list at +0x778 (4/22/13/10/2 chain; the 0x1dbc walk head, built by the X-loader on hardware, never verbatim in core.bin) [V disasm setup A/helper] |
 | 0x4806a000 | UART3 (debug console) | model: 16550a mmio, regshift 2 [TRM] |
