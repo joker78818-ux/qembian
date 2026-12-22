@@ -49,7 +49,7 @@ class KeyboardView @JvmOverloads constructor(
             val pressed = key in downKeys ||
                 (key.kind == KeyKind.MODIFIER && latched(key.qcode))
             canvas.drawRoundRect(r, 2 * gap, 2 * gap, if (pressed) keyDownPaint else keyPaint)
-            val ty = r.centerY() - (textPaint.fontMetrics.ascent + textPaint.descent) / 2
+            val ty = r.centerY() - (textPaint.fontMetrics.ascent + textPaint.descent()) / 2
             canvas.drawText(key.label, r.centerX(), ty, textPaint)
         }
     }

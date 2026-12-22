@@ -56,16 +56,16 @@ class QmpSocket(private val path: String) {
     private fun execute(command: String, args: String = ""): Boolean {
         val w = writer ?: return false
         val body = if (args.isEmpty()) "{}" else "{$args}"
-        return try {
+        try {
             w.write("{\"execute\":\"$command\",\"arguments\":$body}\n")
             w.flush()
-            while (true) {
-                val line = readMessage() ?: return false
-                if (line.contains("\"event\"")) continue
-                return line.contains("\"return\"")
-            }
         } catch (e: Exception) {
-            false
+            return false
+        }
+        while (true) {
+            val line = readMessage() ?: return false
+            if (line.contains("\"event\"")) continue
+            return line.contains("\"return\"")
         }
     }
 
