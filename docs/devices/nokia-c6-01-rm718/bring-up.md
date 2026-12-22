@@ -128,6 +128,21 @@ the X-loader hands over a valid `sl` (context struct) and the same code builds t
 list. Next: read 0xcf4/0xd84/0xdb4 (0xc80..0x1000), then model the handoff state (sl + zeroed
 context RAM) so the stub builds its own tables in QEMU as on hardware.
 
+Builder correction (run 51147639608) [V disasm]: 0xcf4 is **not** a table builder — it is a
+D-cache invalidate-all (MIDR variant → set count, `mcr c7,c6` set/way loop). Helper 0xd84 reads
+a key-value ROM struct (at image+0x24cc, via r6): pairs scanned until key == index or a
+negative key ends the table (returns the index = caller-side error). Helper 0xdc4 is the tricky
+one: it reads a table-index byte from `[lr]` — the first byte of the `mov lr,#N` instruction
+right after each `bl 0xdc4` (which doubles as the panic error code) — and returns
+`table[idx] + [sl+32]`, table = `[sl+28]` (a ROM pointer table at image+0x26c4). The TTBR
+function's tail is the MMU-enable sequence: SCTLR |= `0xd84(3)` (fallback literal 0x00c02805,
+M bit set) after an `add pc,pc,r9` relocation jump. So 0x980 needs no `sl` (cache/CP15 prep
+only — matching the clean QEMU trace), and whether the walk runs MMU-off on hardware hinges on
+the TTBR function's caller (entry path 0x340..0x980, still unsliced). Next evidence: hexdump of
+the ROM structs at +0x2400..+0x2900 (key-values, dc4 pointer table, region pairs), entry-path
+slices 0x340..0x980, and scan v5 (deeper chains, pointer-like field ranking). Correction to the
+previous paragraph: no `sl=0` doorway is needed to explain 0x980.
+
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no
