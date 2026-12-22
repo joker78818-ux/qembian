@@ -48,6 +48,22 @@ have loose `.130` files (your own dump, another archive), skip straight to step 
 "firmware download" sites that gate files behind accounts and timers when an archive copy
 exists, and never commit firmware files to git — they stay on your PC and your phone only.
 
+**Shortcut — let GitHub Actions make the bundle (no PC).** The workflow
+[`.github/workflows/android-9210-firmware.yml`](../.github/workflows/android-9210-firmware.yml)
+does steps 2–3 on a runner: it downloads the same `9210 RAE-3.zip` (SHA-1 verified against the
+pin in the workflow), unpacks the `.130` main file, runs `make_bundle.py`, and uploads the
+result as the **`nokia9210-bundle`** artifact — a zip holding the `nokia9210/` bundle folder.
+It runs weekly (Mondays, so a fresh bundle is always there; artifacts are kept 30 days) and on
+demand: on GitHub, *Actions → Android 9210 firmware bundle → Run workflow* (tick the
+re-download box to bypass the cached zip). No firmware is committed to the repo; the workflow
+fetches it at run time. To import without a PC: download the artifact zip on the phone (GitHub
+sign-in needed), extract it, and move the `nokia9210/` folder into
+`Android/data/org.qembian.phone9210/files/bundles/` with your file manager — the app looks there
+(step 5). Some file managers cannot write to `Android/data/`; then take the step-4 route
+instead (download the artifact anywhere, unzip it into `build/android-9210/bundles/`, and
+`push_bundle.sh` puts it on the phone). Steps 3–5 below remain the manual path and explain what
+the workflow does for you.
+
 ### 3. Make the bundle
 
 Point the bundle tool at the directory holding the `.130` file:

@@ -171,5 +171,21 @@ class Keys(unittest.TestCase):
             self.assertIn(need, literals)
 
 
+class FirmwareWorkflow(unittest.TestCase):
+    """The no-PC firmware path (.github/workflows/android-9210-firmware.yml): downloads the
+    verified RAE-3 zip, unpacks the .130, runs the same make_bundle.py and publishes the bundle
+    artifact. Text-level checks (no yaml dependency in the host gate): the pin, the tool call
+    and the artifact name are what must not silently rot."""
+
+    def test_firmware_workflow_wiring(self):
+        text = open(os.path.join(ROOT, '.github/workflows/android-9210-firmware.yml')).read()
+        self.assertIn('workflow_dispatch', text)
+        self.assertIn('archive.org/download/Nokia_firmware_other/9210%20RAE-3.zip', text)
+        self.assertIn('bcbec8fbf875d0755d28d420a9fa91854b6e7bc6', text)   # the zip's SHA-1 pin
+        self.assertIn('android-9210/tools/make_bundle.py', text)
+        self.assertIn('name: nokia9210-bundle', text)
+        self.assertIn('nokia9210-bundle.zip', text)
+
+
 if __name__ == '__main__':
     unittest.main()
