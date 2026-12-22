@@ -181,7 +181,7 @@ static void nokiac6_init(MachineState *machine)
      * 51125660602] — evidence the window must not be writable RAM.)
      */
     MemoryRegion *flash = g_new(MemoryRegion, 1);
-    memory_region_init_rom(flash, NULL, "nokiac6.flash", len);
+    memory_region_init_rom(flash, NULL, "nokiac6.flash", len, &error_fatal);
     memcpy(memory_region_get_ram_ptr(flash), rom, len);
     memory_region_set_readonly(flash, true);
     memory_region_add_subregion(sys, C6_FLASH_BASE, flash);

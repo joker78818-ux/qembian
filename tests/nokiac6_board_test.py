@@ -46,7 +46,7 @@ class Machine(unittest.TestCase):
         """the first trace read/wrote physical 0x00..0x28 (GPMC CS0 XIP): the image is a ROM region there (writes dropped; a writable alias corrupted header words)"""
         s = BOARD.read_text()
         self.assertIn('#define C6_FLASH_BASE   0x00000000u', s)
-        self.assertIn('memory_region_init_rom(flash, NULL, "nokiac6.flash", len)', s)
+        self.assertIn('memory_region_init_rom(flash, NULL, "nokiac6.flash", len, &error_fatal)', s)
 
     def test_built_by_both_scripts(self):
         for script in ('scripts/build-qemu-ngage.sh', 'android-9210/native/build.sh'):
