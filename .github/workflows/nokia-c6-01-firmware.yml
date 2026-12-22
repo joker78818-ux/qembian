@@ -243,8 +243,8 @@ jobs:
           emit "RM-718 XIP setup A, ARM disassembly (image+0x1b0c..0x1c30)" work/slice-a.txt
           sed -n '/^ *1ca0:/,/^ *1d28:/p' work/disasm-arm.txt > work/slice-b.txt
           emit "RM-718 XIP setup B, ARM disassembly (image+0x1ca0..0x1d28)" work/slice-b.txt
-          grep -E '^ +1[d-e][0-9a-f]{2}:' work/disasm-arm.txt | head -n 70 > work/slice-c.txt
-          emit "RM-718 called routines, ARM disassembly (image+0x1d00..0x1e40; full views in bundle)" work/slice-c.txt
+          sed -n '/^ *f40:/,/^ *1030:/p' work/disasm-arm.txt > work/slice-c.txt
+          emit "RM-718 stub entry function tail, ARM disassembly (image+0xf40..0x1030)" work/slice-c.txt
           sed -n '/^ *1a00:/,/^ *1b08:/p' work/disasm-arm.txt > work/slice-d.txt
           emit "RM-718 XIP setup C, ARM disassembly (image+0x1a00..0x1b08)" work/slice-d.txt
           sed -n '/^ *1000:/,/^ *1140:/p' work/disasm-arm.txt > work/slice-e.txt

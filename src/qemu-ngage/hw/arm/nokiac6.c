@@ -176,20 +176,29 @@ static void nokiac6_init(MachineState *machine)
      * first trace (RM-718 111.040.1511, workflow run 51121168114) shows the early stub at
      * image+0x1004 reading/writing 0x00..0x28 there before branching into it — with only the
      * catch-all logger there it read zeros and slid through unmapped space forever [V run].
-     * Model the window as a writable RAM copy (image-sized) with its own backing, separate
-     * from the SDRAM copy: execution runs XIP at VA 0 in the traces (the stub's entry code
-     * relocates pc there; ip = 0), so the context struct the walk derives (sl = ip+0x19e4,
-     * asserted by the dc4(9) check at image+0x4a8) lives inside this window and must be
-     * writable. The separate backing matters: as a writable *alias* of the SDRAM copy, the
-     * stub's writes to 0x00/0x04 corrupted the header words it later re-read as code and boot
-     * escaped to a Thumb slide at 0xeb000774 [V run 51125660602]; as ROM the context writes
-     * were dropped instead. Separate RAM keeps both behaviours split correctly [V run
-     * 51149067722: VA-0 execution, context fields at image+0x19e4..].
+     * Model the window as a ROM copy (image-sized): reads see the image, writes are dropped
+     * like NOR flash. (As a writable alias of the SDRAM backing, the stub's writes to 0x00/0x04
+     * corrupted the header copy and boot escaped to a Thumb slide at 0xeb000774 [V run
+     * 51125660602].)
+     *
+     * One span must nonetheless be writable: execution runs XIP at VA 0 in the traces
+     * (ip = 0), so the context struct the tag walk derives (sl = ip+0x19e4, asserted by the
+     * dc4(9) check at image+0x4a8) sits at VA 0x19e4 inside this window. A fully writable
+     * window breaks the entry stub instead: its pair-compaction writes at VA 0x00..0x28 then
+     * persist in the copy being executed and boot diverges before the vector stamp into a
+     * Thumb slide at 0xEB010000 [V run 51152985686]. So overlay RAM over VA 0x1000..0x4000
+     * (the context span sl..sl+0x2000), initialized from the image bytes there, above the
+     * ROM: header/vector writes stay dropped, context writes persist.
      */
     MemoryRegion *flash = g_new(MemoryRegion, 1);
-    memory_region_init_ram(flash, NULL, "nokiac6.flash", len, &error_fatal);
+    memory_region_init_rom(flash, NULL, "nokiac6.flash", len, &error_fatal);
     memcpy(memory_region_get_ram_ptr(flash), rom, len);
+    memory_region_set_readonly(flash, true);
     memory_region_add_subregion(sys, C6_FLASH_BASE, flash);
+    MemoryRegion *ctx = g_new(MemoryRegion, 1);
+    memory_region_init_ram(ctx, NULL, "nokiac6.context", 0x3000, &error_fatal);
+    memcpy(memory_region_get_ram_ptr(ctx), rom + 0x1000, 0x3000);
+    memory_region_add_subregion_overlap(sys, 0x1000, ctx, 1);
     /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at
      * image+0x1b0c walks a tagged linked list at VA 0xEB000778 (walk at 0x1dbc; head is the
