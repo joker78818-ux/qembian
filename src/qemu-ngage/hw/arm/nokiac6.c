@@ -298,6 +298,19 @@ static void nokiac6_init(MachineState *machine)
         memory_region_add_subregion_overlap(sys, 0x2fd01000, &tr->mr, 2);
     }
     /*
+     * Relocated code/context window at VA 0xF0000000: the relocator (0x1718)
+     * copies the image+context here, fixes up pointers (walker at 0x1a94),
+     * and jumps in with sl=0xF0000000+0x19e4, then installs TTBR via dc4(13).
+     * Until the copy lands, fetches at 0xF0000000 must not read zeros (that
+     * faulted boot #1 back to the stub into a garbage warm re-entry
+     * [run 51188360541]), so preload the window with the image head; the
+     * firmware's own copy/fixups overwrite it as they run.
+     */
+    MemoryRegion *reloc = g_new(MemoryRegion, 1);
+    memory_region_init_ram(reloc, NULL, "nokiac6.reloc", 0x10000, &error_fatal);
+    memcpy(memory_region_get_ram_ptr(reloc), rom, 0x10000);
+    memory_region_add_subregion_overlap(sys, 0xF0000000, reloc, 1);
+    /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at
      * image+0x1b0c walks a tagged linked list at VA 0xEB000778 (walk at 0x1dbc; head is the
      * stamped image word 2) with the MMU still off, so VA = PA here. On the phone the
