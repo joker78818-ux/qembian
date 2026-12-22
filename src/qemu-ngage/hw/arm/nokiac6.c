@@ -282,8 +282,9 @@ static void nokiac6_init(MachineState *machine)
          * our one tag-4 node leaves the image word 0x11000 (data) there,
          * jumping into the structured table. Point it at the XIP
          * next-phase entry 0x980 (identity section 0) [run 51195626909].
-         * (PR #54's first attempt also reloaded the mirror image word into
-         * the overlay — reverted: the slot is only read via the mirror VA.)
+         * NB: the tracer window below (priority 2) shadows this mirror for
+         * reads, so the same word is patched in its backing store too —
+         * patching only here had no effect [run 51196694531].
          */
         ctxhip[0x22f4 / 4] = 0x00000980u;
     }
@@ -311,6 +312,15 @@ static void nokiac6_init(MachineState *machine)
             g_hash_table_insert(tr->mem, GUINT_TO_POINTER((guint)(a - 0x1000)),
                                 GUINT_TO_POINTER(w));
         }
+        /*
+         * Same [fp+16] tail-jump slot as the mirror patch above (offset
+         * 0x22f4): this tracer at priority 2 shadows the mirror, so reads
+         * of VA 0x2fd032f4 return the preloaded image word 0x11000, not the
+         * ctxhi patch — which is why PR #54 changed nothing [run
+         * 51196694531]. Patch the backing store too.
+         */
+        g_hash_table_insert(tr->mem, GUINT_TO_POINTER((guint)0x22f4),
+                            GUINT_TO_POINTER((guint)0x00000980u));
         memory_region_init_io(&tr->mr, NULL, &c6_unknown_ops, tr, "nokiac6.trace", 0x3000);
         memory_region_add_subregion_overlap(sys, 0x2fd01000, &tr->mr, 2);
     }
