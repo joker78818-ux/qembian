@@ -238,12 +238,25 @@ jobs:
           }
           grep -E -B1 -A1 'mcr|mrc' work/disasm-arm.txt | head -n 90 > work/cp15.txt 2>/dev/null
           emit "RM-718 CP15 accesses in early XIP code (mcr/mrc, image+0x1000..0x2000)" work/cp15.txt
-          sed -n '/^ *1aa0:/,/^ *1c30:/p' work/disasm-arm.txt > work/slice-a.txt
-          emit "RM-718 XIP setup A, ARM disassembly (image+0x1aa0..0x1c30)" work/slice-a.txt
+          sed -n '/^ *1b0c:/,/^ *1c30:/p' work/disasm-arm.txt > work/slice-a.txt
+          emit "RM-718 XIP setup A, ARM disassembly (image+0x1b0c..0x1c30)" work/slice-a.txt
           sed -n '/^ *1ca0:/,/^ *1d28:/p' work/disasm-arm.txt > work/slice-b.txt
           emit "RM-718 XIP setup B, ARM disassembly (image+0x1ca0..0x1d28)" work/slice-b.txt
           grep -E '^ +1[d-e][0-9a-f]{2}:' work/disasm-arm.txt | head -n 70 > work/slice-c.txt
           emit "RM-718 called routines, ARM disassembly (image+0x1d00..0x1e40; full views in bundle)" work/slice-c.txt
+          sed -n '/^ *1a00:/,/^ *1b08:/p' work/disasm-arm.txt > work/slice-d.txt
+          emit "RM-718 XIP setup C, ARM disassembly (image+0x1a00..0x1b08)" work/slice-d.txt
+          sed -n '/^ *14c0:/,/^ *15c0:/p' work/disasm-arm.txt > work/slice-e.txt
+          emit "RM-718 early MMU-state tests, ARM disassembly (image+0x14c0..0x15c0)" work/slice-e.txt
+          python3 - <<'PY' > work/hexdump.txt
+          data = open('work/core.bin', 'rb').read()
+          for base in (0x0, 0x700):
+              for off in range(base, base + 0x100, 16):
+                  chunk = data[off:off+16]
+                  words = [int.from_bytes(chunk[i:i+4], 'little') for i in (0, 4, 8, 12)]
+                  print('+%04x: %s' % (off, ' '.join('%08x' % w for w in words)))
+          PY
+          emit "RM-718 image words at +0x0..+0x100 and +0x700..+0x800 (walk node candidate at +0x778)" work/hexdump.txt
           true
 
       - name: Smoke-boot on -M nokiac6 (bounded)

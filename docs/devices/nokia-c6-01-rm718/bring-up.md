@@ -58,6 +58,19 @@ on hardware (MMU state / early mappings set up by `mcr` writes) is the next evid
 the workflow now also annotates all CP15 accesses in image+0x1000..0x2000 and the setup slices
 around 0x1aa0..0x1d28 (incl. the 0x1cd8 body).
 
+Disassembly follow-up (run 51138097719) [V disasm]: the helper at 0x1cd8 calls the walk with
+wanted tag 4 first (its `lr` = 0x1cec in the trace), dereferences `[node+8]`/`[node+12]` of the
+hit and derives the context base `sl = [node+12] + [node+8] - 0x300000`; the main flow then
+walks the same head for tags 22/13/10. CP15 in image+0x1000..0x2000: **no TTBR/DACR writes** —
+only cache/TLB maintenance (`mcr c7`), SCTLR writes that bic-clear the I/D-cache bits
+(0x1f50/0x1f64) and a `sub pc,pc,r6` relocation jump (0x1f68), plus early `mrc c1`/`tst #1`
+tests of SCTLR.M against ROM bases 0x80000000/0xF8000000 (0x14f4/0x1510). So at walk time either
+the MMU is still off (the QEMU path: reset SCTLR.M=0, VA=PA) or tables were installed before
+image+0x1000. The node at 0xeb000778 is therefore most plausibly a physical ROM location
+(flash mapped at 0xEB000000). Next evidence: the image words at +0x778 themselves (the workflow
+now annotates +0x700..+0x800) — a tag-4-reachable node there justifies aliasing the ROM at
+0xEB000000 the same way it is already aliased at physical 0.
+
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no
