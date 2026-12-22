@@ -284,6 +284,17 @@ static void nokiac6_init(MachineState *machine)
         memcpy((uint8_t *)ctxp + 0x1e00, rom + 0x2064, 0x80);
         ctxp[0x16d8 / 4] = 0x00002e00u;
         ctxhip[0x16d8 / 4] = 0x00002e00u;
+        /*
+         * [sl+20] pair-table slot 2 address word (mirror offset 0x22f4): the
+         * mega-function tail-jumps through [fp+16] at image+0x940 (fp still
+         * holds the pre-relocation [sl+20] VA, i.e. this mirror word) into
+         * the next phase. Hardware gets a real code VA here from a third
+         * X-loader tag-4 pair; our one tag-4 node leaves the image word
+         * 0x11000 (data) in the slot, jumping into the structured table.
+         * Point it at the XIP next-phase entry 0x980 (identity section 0)
+         * [run 51195626909].
+         */
+        ctxhip[0x22f4 / 4] = 0x00000980u;
     }
     /*
      * Traced window over the mirror span at priority 2: every post-rebase
