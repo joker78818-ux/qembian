@@ -184,6 +184,7 @@ the T[2]/T[4]/T[6] dc4 helpers, and the literal pool at +0x1e00.
 
 Panic located (run 51156531317) [V run]: the sampler's top PC is 0x1ad8 (239 samples) — boot
 Panic caller (run 51157951991): `0x1d64` (called last in setup A) copies the tag list to `sl+0x1088` — for each node, `[n+4]` bytes starting at the tag word, 0x300-word guard `blmi 0x1df0`. Our terminator's `[n+4]=0` never decrements to 0, so it overruns into zero RAM and hits the guard panic. Fix: terminator `[n+4]=4` (copies the end tag, stops). T[2]/T[4] are `mov pc,lr` NOPs; T[6] (0x2184) completes the region table from tags 9/16 (absent In our list — fixed pairs only).
+Panic caller refined (run 51159790654): with the terminator fix, boot passes setup A (96k-line log) and the panic sample shows lr=8 — the `bl 0xdc4` at 0x92c (end of mode-stack setup) dispatches dc4(8) to T[8]=0x24f4; the panic is reached with lr still 8, so T[8]'s path panics right after a `mov lr,#8`. T[8] is now sliced (0x24c0..0x25c0).
 
 reaches the panic self-loop and stays there. The panic caller is the next datum: the sampler
 now also reports `lr` at the spin (the distil captures the first panic sample into the
