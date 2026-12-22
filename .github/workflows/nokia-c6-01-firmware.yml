@@ -339,7 +339,7 @@ jobs:
           if [ -f work/boot-summary.txt ]; then
             INFO=$( { head -n 1 work/boot-summary.txt;
                       awk '/^by logger:/{f=1;next} /^first distinct/{f=0} f' work/boot-summary.txt | head -n 4;
-                      sed -n '/^first distinct accesses:/{n;p;q}' work/boot-summary.txt;
+                      awk '/^first distinct accesses:/{f=1;next} /^top PCs:/{f=0} f' work/boot-summary.txt | head -n 40;
                       sed -n '/^top PCs:/{n;p;q}' work/boot-summary.txt; } \
                      | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}' )
             if [ -n "$INFO" ]; then
