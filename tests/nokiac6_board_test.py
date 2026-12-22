@@ -42,6 +42,7 @@ class Machine(unittest.TestCase):
         self.assertIn('boot-summary.txt', wf)   # the raw trace is distilled+trimmed (896 MB on the first run)
         self.assertIn('RM-718 boot trace (full summary in the bundle artifact)', wf)
         self.assertIn('| head -n 40', wf)   # annotation lists the first distinct accesses, not just the first
+        self.assertIn('arm-none-eabi-objdump', wf)
 
     def test_flash_alias(self):
         """the first trace read/wrote physical 0x00..0x28 (GPMC CS0 XIP): the image is a ROM region there (writes dropped; a writable alias corrupted header words)"""
