@@ -504,7 +504,8 @@ jobs:
           if [ -f work/boot-summary.txt ]; then
             INFO=$( { head -n 1 work/boot-summary.txt;
                       awk '/^by logger:/{f=1;next} /^first distinct/{f=0} f' work/boot-summary.txt | head -n 4;
-                      awk '/^first distinct accesses:/{f=1;next} /^first wild/{f=0} f' work/boot-summary.txt | head -n 36;
+                      grep -m1 -E 'nokiac6\.pcsample: .*pc=00001ad8' work/boot-summary.txt;
+                      awk '/^first distinct accesses:/{f=1;next} /^first wild/{f=0} f' work/boot-summary.txt | head -n 44;
                       awk '/^first wild access:/{f=1;next} /^last distinct/{f=0} f' work/boot-summary.txt | head -n 10;
                       awk '/^last distinct accesses:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 8;
                       awk '/^top PCs \(unmodelled\):/{f=1;next} /^top PCs \(sampler\):/{f=0} f' work/boot-summary.txt | head -n 5;
