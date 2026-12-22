@@ -239,8 +239,8 @@ jobs:
           }
           grep -E -B1 -A1 'mcr|mrc' work/disasm-arm.txt | head -n 90 > work/cp15.txt 2>/dev/null
           emit "RM-718 CP15 accesses in early XIP code (mcr/mrc, image+0x0..0x2000)" work/cp15.txt
-          sed -n '/^ *1b0c:/,/^ *1c30:/p' work/disasm-arm.txt > work/slice-a.txt
-          emit "RM-718 XIP setup A, ARM disassembly (image+0x1b0c..0x1c30)" work/slice-a.txt
+          sed -n '/^ *2780:/,/^ *2880:/p' work/disasm-arm.txt > work/slice-a.txt
+          emit "RM-718 wild-jump site, ARM disassembly (image+0x2780..0x2880)" work/slice-a.txt
           sed -n '/^ *1ca0:/,/^ *1d28:/p' work/disasm-arm.txt > work/slice-b.txt
           emit "RM-718 XIP setup B, ARM disassembly (image+0x1ca0..0x1d28)" work/slice-b.txt
           sed -n '/^ *f40:/,/^ *1030:/p' work/disasm-arm.txt > work/slice-c.txt
