@@ -43,8 +43,13 @@ instruction writes building a vector table at VA 0x30003800 (slots +0x10..+0x1c 
 0x300052c8/0x30005600), a descriptor table at 0x30003ed0.. (pointers 0x30003810, 0x800001d3,
 0x1cec...), `W 20033344 = 1`, then a spin at pc 0x1dc0 reading PA 0xeb000778/0xeb00077c — the
 very `bl` encodings just written, now dereferenced as pointers (16 hits each = logger cap).
-No peripheral access yet. The workflow now also disassembles image+0x1000..0x2000 (ARM+Thumb
-into the bundle, ARM excerpt annotated) to pin the spin's semantics before modelling anything.
+No peripheral access yet. The workflow also disassembles image+0x1000..0x2000 (ARM+Thumb
+into the bundle, ARM excerpt annotated). From the ARM view [V disasm]: at 0x1b04 an
+`stmia r9!,{r0-r3}` writes the four branch words to `*0x1df4` (= VA 0x30003810); CP15 ID/SCTLR
+are read (`mrc`) and saved into the 0x30003ed0 table; at 0x1bc0 `r1 = [0x30003818]` (the `bl`
+encoding 0xeb000778) is passed to the routine at 0x1dbc, which saves its args and then loops
+at 0x1dc0 reading [r1]/[r1+4]. So on real hardware PA/VA 0xeb000778 is dereferenced too — what
+the loop waits for there is in the 0x1dbc body (next annotation slice).
 
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
