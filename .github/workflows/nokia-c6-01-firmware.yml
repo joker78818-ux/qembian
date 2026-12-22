@@ -250,6 +250,12 @@ jobs:
           emit "RM-718 early MMU-state tests, ARM disassembly (image+0x14c0..0x15c0)" work/slice-e.txt
           sed -n '/^ *15c0:/,/^ *16c0:/p' work/disasm-arm.txt > work/slice-f.txt
           emit "RM-718 page-table install helper tail, ARM disassembly (image+0x15c0..0x16c0)" work/slice-f.txt
+          sed -n '/^ *16c0:/,/^ *1800:/p' work/disasm-arm.txt > work/slice-g.txt
+          emit "RM-718 page-table builder installs, ARM disassembly (image+0x16c0..0x1800)" work/slice-g.txt
+          sed -n '/^ *1800:/,/^ *18e0:/p' work/disasm-arm.txt > work/slice-h.txt
+          emit "RM-718 XIP helpers, ARM disassembly (image+0x1800..0x18e0)" work/slice-h.txt
+          sed -n '/^ *18e0:/,/^ *1a00:/p' work/disasm-arm.txt > work/slice-i.txt
+          emit "RM-718 XIP install wrapper, ARM disassembly (image+0x18e0..0x1a00)" work/slice-i.txt
           python3 - <<'PY' > work/hexdump.txt
           data = open('work/core.bin', 'rb').read()
           for base in (0x0, 0x700, 0x1ad0):
@@ -260,9 +266,9 @@ jobs:
           PY
           emit "RM-718 image words at +0x0..+0x100, +0x700..+0x800, +0x1ad0..+0x1bd0" work/hexdump.txt
           # Locate the tagged list the 0x1dbc walk dereferences at VA 0xeb000778: scan the image
-          # for a head from which walk(tag=4) succeeds with a plausible context base
-          # (sl = [node+8]+[node+12]-0x300000 in the stub's 0x30000000 window), and report
-          # whether tags 22/13/10/0 are reachable from the same head.
+          # for heads from which walk(tag=4) succeeds (no filter on the derived context base
+          # sl=[node+8]+[node+12]-0x300000), report every head reaching tag 4 ranked by how
+          # many of tags 22/13/10/0 are reachable from the same head, then by chain length.
           python3 - <<'PY' > work/scan.txt
           import struct
           data = open('work/core.bin', 'rb').read()
@@ -271,46 +277,46 @@ jobs:
           lim = len(data)
           def walk(head, want, W):
               off = head
-              for _ in range(64):
+              for hop in range(1, 65):
                   if off < 0 or off + 12 > lim or off & 3:
-                      return None
+                      return None, 0
                   i = off // 4
                   tag, nxt, ptr = words[i], words[i+1], words[i+2]
                   if tag == 3:
-                      noff = ptr - W
-                      if noff < 0 or noff + 12 > lim:
-                          noff = ptr - 0x80000000
-                      if noff < 0 or noff + 12 > lim:
-                          return None
+                      noff = None
+                      for cand in (ptr - W, ptr - 0x80000000, ptr - 0xF8000000, ptr):
+                          if 0 <= cand <= lim - 12 and not cand & 3:
+                              noff = cand
+                              break
+                      if noff is None:
+                          return None, 0
                       off = noff
                       continue
                   if tag == want:
-                      return off
+                      return off, hop
                   if tag == 2:
-                      return None
+                      return None, 0
                   off += nxt
-              return None
-          hits = []
+              return None, 0
+          cands = []
           for hoff in range(0, lim - 12, 4):
               if words[hoff//4] > 0x100:   # first tag of a real list head is a small int
                   continue
               W = 0xEB000778 - hoff
-              node = walk(hoff, 4, W)
+              node, hops = walk(hoff, 4, W)
               if node is None:
                   continue
               i = node // 4
               f8, f12 = words[i+2], words[i+3]
               sl = (f8 + f12 - 0x300000) & 0xFFFFFFFF
-              if not (0x30000000 <= sl < 0x32000000):
-                  continue
-              others = ''.join('Y' if walk(hoff, t, W) is not None else '-' for t in (22, 13, 10, 0))
-              hits.append('head=+0x%x node4=+0x%x [n+8]=0x%08x [n+12]=0x%08x sl=0x%08x tags22/13/10/0=%s'
-                          % (hoff, node, f8, f12, sl, others))
-              if len(hits) >= 12:
-                  break
-          print('walk-head candidates (tag4 found, sl in 0x30000000..0x32000000): %d' % len(hits))
-          for h in hits:
-              print(h)
+              others = ''.join('Y' if walk(hoff, t, W)[0] is not None else '-' for t in (22, 13, 10, 0))
+              cands.append((others.count('Y'), hops, hoff, node, f8, f12, sl, others))
+          cands.sort(key=lambda c: (-c[0], c[1]))
+          print('walk heads reaching tag4 (first-tag<=0x100): %d; top %d (tags matched desc, hops asc):'
+                % (len(cands), min(30, len(cands))))
+          for _, hops, hoff, node, f8, f12, sl, others in cands[:30]:
+              print('head=+0x%x node4=+0x%x hops=%d [n+8]=0x%08x [n+12]=0x%08x sl=0x%08x tags22/13/10/0=%s'
+                    % (hoff, node, hops, f8, f12, sl, others))
           PY
           emit "RM-718 tag-list scan of core image (walk heads reaching tag 4)" work/scan.txt
           true
