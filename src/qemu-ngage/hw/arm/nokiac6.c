@@ -245,54 +245,45 @@ static void nokiac6_init(MachineState *machine)
     memcpy(memory_region_get_ram_ptr(ctxhi), rom + 0x1000, 0x3000);
     memory_region_add_subregion_overlap(sys, 0x2fd01000, ctxhi, 1);
     /*
-     * X-loader region template at image+0x2054: the entry path's mega-function
-     * (image+0x390) copies quads {va_base, size, ?, pa_base} from the template
-     * pointer dc4(3) returns (pc-relative 0x2054) into the [sl+24] table the
-     * PA<->VA translators (0x1030/0x1070) walk. In the extracted image the
-     * template is all zeros (the X-loader fills it in the RAM copy on hardware),
-     * so the table stays empty and the 0x10b0 validator panics in 0x1070 on
-     * the first translation [run 51187062739]. Seed the overlay span (VA 0x2054
-     * reads hit the overlay, prio 1, before the ROM) with one identity-mapped
-     * SDRAM region {0x80000000, 0x10000000, 0, 0x80000000} plus terminator.
-     * Note the terminator quad lands on dc4 T[5] at 0x2064 in the overlay only;
-     * fetches there read the overlay, so a later dc4(5) call would slide —
-     * move the pair if that bites.
+     * X-loader region template: the entry path's mega-function (image+0x390)
+     * copies quads {va_base, size, ?, pa_base} from the template pointer
+     * dc4(3) returns into the [sl+24] table the PA<->VA translators
+     * (0x1030/0x1070) walk. In the extracted image the template at
+     * image+0x2054 is all zeros (the X-loader fills it in the RAM copy on
+     * hardware), so the table stays empty and the 0x10b0 validator panics in
+     * 0x1070 on the first translation [run 51187062739]. Seed one
+     * identity-mapped SDRAM region {0x80000000, 0x10000000, 0, 0x80000000}
+     * plus a zero terminator — but at overlay VA 0x2e00, not image+0x2054:
+     * the terminator quad at 0x2064 would clobber dc4 T[5], and T[5]
+     * returns pc-relative table pointers (image+0x2094/0x2108) so it cannot
+     * itself be relocated [run 51196694531]. dc4 T[3] (`add r0,pc,#0` at
+     * image+0x204c) is patched in the overlay to `mov r0,#0x2e00` so the
+     * copy loop reads the seeded template.
      */
     {
         uint32_t *ctxp = (uint32_t *)memory_region_get_ram_ptr(ctx);
         uint32_t *ctxhip = (uint32_t *)memory_region_get_ram_ptr(ctxhi);
 
-        ctxp[0x1054 / 4] = 0x80000000u;
-        ctxp[0x1058 / 4] = 0x10000000u;
-        ctxp[0x105c / 4] = 0;
-        ctxp[0x1060 / 4] = 0x80000000u;
-        ctxp[0x1064 / 4] = 0;
-        ctxp[0x1068 / 4] = 0;
-        ctxp[0x106c / 4] = 0;
-        ctxp[0x1070 / 4] = 0;
+        ctxp[0x104c / 4] = 0xe3a00c2eu; /* dc4 T[3]: mov r0,#0x2e00 (template) */
+        ctxp[0x1e00 / 4] = 0x80000000u;
+        ctxp[0x1e04 / 4] = 0x10000000u;
+        ctxp[0x1e08 / 4] = 0;
+        ctxp[0x1e0c / 4] = 0x80000000u;
+        ctxp[0x1e10 / 4] = 0;
+        ctxp[0x1e14 / 4] = 0;
+        ctxp[0x1e18 / 4] = 0;
+        ctxp[0x1e1c / 4] = 0;
         /*
-         * The terminator quad zeroes dc4 T[5] (image+0x2064) in the overlay,
-         * but the relocator calls dc4(5) as its fixup-loop finale (0x17cc,
-         * entry 0xffffffff) — entering the zeroed words faults boot #1 back
-         * to the stub [run 51188360541]. Relocate T[5]: copy it to overlay
-         * VA 0x2e00 and point dc4 table entry 5 (image+0x26d8) there in both
-         * the overlay and the mirror (dc4 reads via [sl+28] in whichever span
-         * is current; VA 0x2e00 resolves to the overlay pre-MMU and through
-         * the identity-mapped section 0 after TTBR). The reloc window's
-         * preloaded table gets the same patch where it is created below.
-         */
-        memcpy((uint8_t *)ctxp + 0x1e00, rom + 0x2064, 0x80);
-        ctxp[0x16d8 / 4] = 0x00002e00u;
-        ctxhip[0x16d8 / 4] = 0x00002e00u;
-        /*
-         * [sl+20] pair-table slot 2 address word (mirror offset 0x22f4): the
-         * mega-function tail-jumps through [fp+16] at image+0x940 (fp still
-         * holds the pre-relocation [sl+20] VA, i.e. this mirror word) into
-         * the next phase. Hardware gets a real code VA here from a third
-         * X-loader tag-4 pair; our one tag-4 node leaves the image word
-         * 0x11000 (data) in the slot, jumping into the structured table.
-         * Point it at the XIP next-phase entry 0x980 (identity section 0)
-         * [run 51195626909].
+         * The mega-function's tail jump (image+0x940) is `ldr lr,[fp,#16];
+         * mov pc,lr` with fp = [sl+20] reloaded before the relocator at
+         * 0x46c and never reloaded after it, so it reads the slot-2 address
+         * word through the *pre-relocation* VA (the mirror span). Hardware
+         * has a real code VA in that slot from a third X-loader tag-4 pair;
+         * our one tag-4 node leaves the image word 0x11000 (data) there,
+         * jumping into the structured table. Point it at the XIP
+         * next-phase entry 0x980 (identity section 0) [run 51195626909].
+         * (PR #54's first attempt also reloaded the mirror image word into
+         * the overlay — reverted: the slot is only read via the mirror VA.)
          */
         ctxhip[0x22f4 / 4] = 0x00000980u;
     }
@@ -335,8 +326,6 @@ static void nokiac6_init(MachineState *machine)
     MemoryRegion *reloc = g_new(MemoryRegion, 1);
     memory_region_init_ram(reloc, NULL, "nokiac6.reloc", 0x10000, &error_fatal);
     memcpy(memory_region_get_ram_ptr(reloc), rom, 0x10000);
-    /* dc4 table[5] -> relocated T[5] copy (see the template patch above) */
-    ((uint32_t *)memory_region_get_ram_ptr(reloc))[0x26d8 / 4] = 0x00002e00u;
     memory_region_add_subregion_overlap(sys, 0xF0000000, reloc, 1);
     /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at
