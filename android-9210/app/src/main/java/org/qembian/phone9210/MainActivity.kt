@@ -63,10 +63,14 @@ class MainActivity : Activity() {
     private companion object {
         const val ARGS_NAME = "qemu-args.txt"
         const val REQ_IMPORT_ZIP = 9210
+
+        @Volatile
+        var crashHandlerInstalled = false
     }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        installCrashHandler()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setDecorFitsSystemWindows(false)
         immersive()
@@ -108,7 +112,8 @@ class MainActivity : Activity() {
                 "  python3 android-9210/tools/make_bundle.py <firmware dir>\n" +
                 "  android-9210/tools/push_bundle.sh\n\n" +
                 "(android-9210/README.md)\n\nLooked in:\n" +
-                bundleRoots().joinToString("\n") { it.absolutePath }
+                bundleRoots().joinToString("\n") { it.absolutePath } +
+                (readQemuLogTail()?.let { "\n\nQEMU log (tail):\n$it" } ?: "")
         }
         val retry = Button(this).apply {
             text = "Retry"
@@ -254,6 +259,33 @@ class MainActivity : Activity() {
     }
 
     private fun lastErrorFile() = File(filesDir, "last-error.txt")
+
+    /** Tail of the QEMU log file (the native side tees QEMU's stdout/stderr there): on a native
+     *  crash during start this is where QEMU's fatal message is — shown so it can be read off
+     *  the screen, no PC/logcat needed. */
+    private fun readQemuLogTail(): String? = try {
+        val f = File(filesDir, "devices/nokia9210/qemu.log")
+        if (f.isFile) f.readLines().takeLast(15).joinToString("\n").takeIf { it.isNotBlank() } else null
+    } catch (t: Throwable) {
+        null
+    }
+
+    /** Last-resort reporter for anything the guarded paths missed (a throw on the UI thread,
+     *  e.g. while drawing): persist the stack trace to last-error.txt, then let the process die
+     *  as usual — next launch shows it on the no-bundle screen. */
+    private fun installCrashHandler() {
+        if (crashHandlerInstalled) return
+        crashHandlerInstalled = true
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            try {
+                noteError("crash on thread ${thread.name}:\n${e.stackTraceToString().take(2500)}")
+            } catch (t: Throwable) {
+                // nothing more we can do
+            }
+            prev?.uncaughtException(thread, e)
+        }
+    }
 
     /** The "QEMU is starting" breadcrumb: written just before Native.start, deleted by the
      *  screen poll on the first frame and by a clean Exit. Finding it at launch means the
@@ -413,7 +445,13 @@ class MainActivity : Activity() {
                     }
                     if (img != null) {
                         val bmp = Bitmap.createBitmap(img.argb, img.w, img.h, Bitmap.Config.ARGB_8888)
-                        runOnUiThread { if (!quitting) screen.setImageBitmap(bmp) }
+                        runOnUiThread {
+                            try {
+                                if (!quitting) screen.setImageBitmap(bmp)
+                            } catch (t: Throwable) {
+                                Log.e("qembian9210", "setImageBitmap failed", t)
+                            }
+                        }
                         if (firstFrame) {
                             firstFrame = false
                             // the phone is up: clear the start breadcrumb and any old error

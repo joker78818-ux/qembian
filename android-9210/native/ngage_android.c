@@ -39,22 +39,39 @@ int shm_unlink(const char *name)
     return -1;
 }
 
-/* ---- QEMU's stderr and stdout into logcat (one line per message) */
+/* ---- QEMU's stderr and stdout into logcat (one line per message) and a log file ---- */
 static void *log_pump(void *arg)
 {
     int fd = (int)(intptr_t)arg;
     char buf[1024];
     size_t len = 0;
+    /* Also tee to devices/nokia9210/qemu.log under $HOME (the Java side sets HOME=filesDir and
+       shows this file's tail on its error screen): logcat alone cannot be read without a PC,
+       and QEMU's dying words — the fatal message before an abort — are exactly what we need
+       when the emulator dies during start (2026-12-22 "again crashes"). */
+    FILE *logf = NULL;
+    const char *home = getenv("HOME");
+    if (home) {
+        char path[512];
+        if (snprintf(path, sizeof(path), "%s/devices/nokia9210/qemu.log", home) < (int)sizeof(path)) {
+            logf = fopen(path, "w");
+        }
+    }
     for (;;) {
         ssize_t n = read(fd, buf + len, sizeof(buf) - 1 - len);
         if (n <= 0) {
-            return NULL;
+            break;
         }
         len += n;
         char *start = buf, *nl;
         while ((nl = memchr(start, '\n', buf + len - start))) {
             *nl = 0;
             __android_log_write(ANDROID_LOG_INFO, TAG, start);
+            if (logf) {
+                fputs(start, logf);
+                fputc('\n', logf);
+                fflush(logf);
+            }
             start = nl + 1;
         }
         len -= start - buf;
@@ -62,9 +79,17 @@ static void *log_pump(void *arg)
         if (len == sizeof(buf) - 1) {
             buf[len] = 0;
             __android_log_write(ANDROID_LOG_INFO, TAG, buf);
+            if (logf) {
+                fputs(buf, logf);
+                fflush(logf);
+            }
             len = 0;
         }
     }
+    if (logf) {
+        fclose(logf);
+    }
+    return NULL;
 }
 
 static void log_redirect(void)
