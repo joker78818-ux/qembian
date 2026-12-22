@@ -32,6 +32,14 @@ class Machine(unittest.TestCase):
         self.assertIn('"rom"', s)
         self.assertIn('"entry"', s)
 
+    def test_firmware_workflow(self):
+        """the RM-718 firmware test workflow pins the archive.org core file and boots it on -M nokiac6"""
+        wf = (REPO / '.github/workflows/nokia-c6-01-firmware.yml').read_text()
+        self.assertIn('archive.org/download/C0_00/RM718/RM-718_111.040.1511_79u_prd.core.fpsx', wf)
+        self.assertIn('3d6a82d4eb80f2c2a0731e20d2a334fbf9838736', wf)
+        self.assertIn('scripts/build-qemu-ngage.sh', wf)
+        self.assertIn('-M nokiac6,rom=', wf)
+
     def test_built_by_both_scripts(self):
         for script in ('scripts/build-qemu-ngage.sh', 'android-9210/native/build.sh'):
             b = (REPO / script).read_text()
