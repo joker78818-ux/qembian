@@ -418,6 +418,9 @@ jobs:
               wild = None
               exc = []
               dc4pop = []
+              stamps = 0
+              boot1win = []
+              boot1 = None
               tail = collections.deque(maxlen=tail_keep)
               with open(path, 'rb') as f:
                   for raw in f:
@@ -434,6 +437,12 @@ jobs:
                           (spcs if logger == 'nokiac6.pcsample' else pcs)[pc] += 1
                           if pc == '00000de0' and len(dc4pop) < 3000:
                               dc4pop.append(line)  # dc4 pop {r0,r1,pc}: 3rd read of each triple is the jump target
+                          if addr == '30003810' and pc == '00001b04' and rw == 'W':
+                              stamps += 1
+                              if stamps == 2:
+                                  boot1 = boot1win
+                          elif boot1 is None and logger != 'nokiac6.pcsample':
+                              boot1win.append(line)
                           if logger != 'nokiac6.pcsample':
                               if wild is None and int(pc, 16) >= 0x3000:
                                   wild = list(ctx) + [line]
@@ -468,11 +477,14 @@ jobs:
                   f.write('last distinct accesses:\n')
                   for ln in list(lastd.values())[-24:]:
                       f.write('  %s\n' % ln)
+                  f.write('boot1 tail (%d accesses):\n' % len(boot1 or boot1win))
+                  for ln in (boot1 or boot1win)[-24:]:
+                      f.write('  %s\n' % ln)
                   f.write('exceptions:\n')
                   for ln in exc:
                       f.write('  %s\n' % ln)
-                  f.write('dc4 targets:\n')
                   tg = dc4pop[2::3]
+                  f.write('dc4 targets: %d total\n' % len(tg))
                   for ln in tg[:4] + tg[-4:]:
                       f.write('  %s\n' % ln)
                   f.write('top PCs (unmodelled):\n')
@@ -521,9 +533,10 @@ jobs:
             INFO=$( { head -n 1 work/boot-summary.txt;
                       awk '/^by logger:/{f=1;next} /^first distinct/{f=0} f' work/boot-summary.txt | head -n 4;
                       grep -m1 -E 'nokiac6\.pcsample: .*pc=00001ad8' work/boot-summary.txt;
-                      awk '/^first distinct accesses:/{f=1;next} /^first wild/{f=0} f' work/boot-summary.txt | head -n 40;
+                      awk '/^first distinct accesses:/{f=1;next} /^first wild/{f=0} f' work/boot-summary.txt | head -n 32;
                       awk '/^first wild access:/{f=1;next} /^last distinct/{f=0} f' work/boot-summary.txt | head -n 10;
-                      awk '/^last distinct accesses:/{f=1;next} /^exceptions:/{f=0} f' work/boot-summary.txt | head -n 16;
+                      awk '/^last distinct accesses:/{f=1;next} /^boot1 tail/{f=0} f' work/boot-summary.txt | head -n 16;
+                      awk '/^boot1 tail/{f=1;next} /^exceptions:/{f=0} f' work/boot-summary.txt | head -n 24;
                       awk '/^exceptions:/{f=1;next} /^dc4 targets:/{f=0} f' work/boot-summary.txt | head -n 8;
                       awk '/^dc4 targets:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 8;
                       awk '/^top PCs \(unmodelled\):/{f=1;next} /^top PCs \(sampler\):/{f=0} f' work/boot-summary.txt | head -n 5;
