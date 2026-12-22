@@ -227,10 +227,10 @@ static void nokiac6_init(MachineState *machine)
     memcpy(memory_region_get_ram_ptr(ctx), rom + 0x1000, 0x3000);
     memory_region_add_subregion_overlap(sys, 0x1000, ctx, 1);
     /*
-     * Mirror of the context span at VA 0x30001000..0x30004000: on hardware the
-     * image also exists as a writable SDRAM copy at 0x30000000 and the context
-     * struct lives there — setup B (0x1cd8, called from setup A) re-derives
-     * sl = [tag4+8] + [tag4+12] - 0x300000 = 0x300019e4, after which every
+     * Mirror of the context span at VA 0x2fd01000..0x2fd04000: on hardware the
+     * image also exists as a writable copy and the context struct lives there
+     * — setup B (0x1cd8, called from setup A) re-derives
+     * sl = [tag4+8] + [tag4+12] - 0x300000 = 0x2fd019e4, after which every
      * [sl+..] access (including the 0x1d64 tag-list copy dest sl+0x1088 and
      * the entry path's sl+0x1800 memset) lands in this mirror, preloaded with
      * the image words. Under the old VA-0-only overlay (tag4 split 0/0x3019e4)
@@ -243,7 +243,33 @@ static void nokiac6_init(MachineState *machine)
     MemoryRegion *ctxhi = g_new(MemoryRegion, 1);
     memory_region_init_ram(ctxhi, NULL, "nokiac6.context-hi", 0x3000, &error_fatal);
     memcpy(memory_region_get_ram_ptr(ctxhi), rom + 0x1000, 0x3000);
-    memory_region_add_subregion_overlap(sys, 0x30001000, ctxhi, 1);
+    memory_region_add_subregion_overlap(sys, 0x2fd01000, ctxhi, 1);
+    /*
+     * X-loader region template at image+0x2054: the entry path's mega-function
+     * (image+0x390) copies quads {va_base, size, ?, pa_base} from the template
+     * pointer dc4(3) returns (pc-relative 0x2054) into the [sl+24] table the
+     * PA<->VA translators (0x1030/0x1070) walk. In the extracted image the
+     * template is all zeros (the X-loader fills it in the RAM copy on hardware),
+     * so the table stays empty and the 0x10b0 validator panics in 0x1070 on
+     * the first translation [run 51187062739]. Seed the overlay span (VA 0x2054
+     * reads hit the overlay, prio 1, before the ROM) with one identity-mapped
+     * SDRAM region {0x80000000, 0x10000000, 0, 0x80000000} plus terminator.
+     * Note the terminator quad lands on dc4 T[5] at 0x2064 in the overlay only;
+     * fetches there read the overlay, so a later dc4(5) call would slide —
+     * move the pair if that bites.
+     */
+    {
+        uint32_t *ctxp = (uint32_t *)memory_region_get_ram_ptr(ctx);
+
+        ctxp[0x1054 / 4] = 0x80000000u;
+        ctxp[0x1058 / 4] = 0x10000000u;
+        ctxp[0x105c / 4] = 0;
+        ctxp[0x1060 / 4] = 0x80000000u;
+        ctxp[0x1064 / 4] = 0;
+        ctxp[0x1068 / 4] = 0;
+        ctxp[0x106c / 4] = 0;
+        ctxp[0x1070 / 4] = 0;
+    }
     /*
      * Traced window over the mirror span at priority 2: every post-rebase
      * context-RAM access logs (fetches stay on the silent ROM). Started as
@@ -269,7 +295,7 @@ static void nokiac6_init(MachineState *machine)
                                 GUINT_TO_POINTER(w));
         }
         memory_region_init_io(&tr->mr, NULL, &c6_unknown_ops, tr, "nokiac6.trace", 0x3000);
-        memory_region_add_subregion_overlap(sys, 0x30001000, &tr->mr, 2);
+        memory_region_add_subregion_overlap(sys, 0x2fd01000, &tr->mr, 2);
     }
     /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at

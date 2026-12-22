@@ -291,7 +291,8 @@ jobs:
                   words = [int.from_bytes(chunk[i:i+4], 'little') for i in (0, 4, 8, 12)]
                   out.write('+%04x: %s\n' % (off, ' '.join('%08x' % w for w in words)))
           with open('work/hexdump.txt', 'w') as out:
-              dump(out, 0x2400, 0x500)
+              dump(out, 0x2400, 0x300)
+              dump(out, 0x80, 0x40)
               dump(out, 0x2040, 0x40)
               dump(out, 0x2d20, 0x40)
               dump(out, 0x32f0, 0x20)
