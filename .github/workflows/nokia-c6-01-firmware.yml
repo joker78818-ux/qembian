@@ -273,8 +273,8 @@ jobs:
           emit "RM-718 stub entry path 1, ARM disassembly (image+0x340..0x440)" work/slice-s1.txt
           sed -n '/^ *440:/,/^ *540:/p' work/disasm-arm.txt > work/slice-s2.txt
           emit "RM-718 stub entry path 2, ARM disassembly (image+0x440..0x540)" work/slice-s2.txt
-          sed -n '/^ *780:/,/^ *8c0:/p' work/disasm-arm.txt > work/slice-s3.txt
-          emit "RM-718 mode-stack setup 2, ARM disassembly (image+0x780..0x8c0)" work/slice-s3.txt
+          sed -n '/^ *540:/,/^ *640:/p' work/disasm-arm.txt > work/slice-s3.txt
+          emit "RM-718 mega-function bitmap loop + fp load, ARM disassembly (image+0x540..0x640)" work/slice-s3.txt
           sed -n '/^ *25a0:/,/^ *26a0:/p' work/disasm-arm.txt > work/slice-s4.txt
           emit "RM-718 dc4 T[8] tail + cache dispatcher, ARM disassembly (image+0x25a0..0x26a0)" work/slice-s4.txt
           sed -n '/^ *dc0:/,/^ *e80:/p' work/disasm-arm.txt > work/slice-s5.txt
