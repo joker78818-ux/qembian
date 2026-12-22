@@ -45,10 +45,23 @@ class Machine(unittest.TestCase):
         self.assertIn('arm-none-eabi-objdump', wf)
 
     def test_flash_alias(self):
-        """the first trace read/wrote physical 0x00..0x28 (GPMC CS0 XIP): the image is a ROM region there (writes dropped; a writable alias corrupted header words)"""
+        """the first trace read/wrote physical 0x00..0x28 (GPMC CS0 XIP): the image sits at
+        physical 0 as its own writable RAM copy (VA-0 XIP execution; the context struct at
+        image+0x19e4 must be writable, and a shared alias of the SDRAM backing corrupted
+        header words)"""
         s = BOARD.read_text()
         self.assertIn('#define C6_FLASH_BASE   0x00000000u', s)
-        self.assertIn('memory_region_init_rom(flash, NULL, "nokiac6.flash", len, &error_fatal)', s)
+        self.assertIn('memory_region_init_ram(flash, NULL, "nokiac6.flash", len, &error_fatal)', s)
+        self.assertNotIn('memory_region_init_rom(flash', s)
+
+    def test_xloader_list(self):
+        """setup code walks a tagged list at VA 0xEB000778 with the MMU off (X-loader-built,
+        never verbatim in core.bin): the board synthesizes the tag 4/22/13/10/2 chain there"""
+        s = BOARD.read_text()
+        self.assertIn('#define C6_XLOAD_BASE   0xEB000000u', s)
+        self.assertIn('"nokiac6.xloader"', s)
+        self.assertIn('0x003019e4u', s)   # tag-4 [n+12]: with [n+8]=ip=0, sl=[n+12]+[n+8]-0x300000 = 0x19e4
+        self.assertIn('memcpy(&p[0x778 / 4], nodes, sizeof(nodes));', s)
 
     def test_built_by_both_scripts(self):
         for script in ('scripts/build-qemu-ngage.sh', 'android-9210/native/build.sh'):

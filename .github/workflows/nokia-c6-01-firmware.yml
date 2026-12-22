@@ -247,8 +247,8 @@ jobs:
           emit "RM-718 called routines, ARM disassembly (image+0x1d00..0x1e40; full views in bundle)" work/slice-c.txt
           sed -n '/^ *1a00:/,/^ *1b08:/p' work/disasm-arm.txt > work/slice-d.txt
           emit "RM-718 XIP setup C, ARM disassembly (image+0x1a00..0x1b08)" work/slice-d.txt
-          sed -n '/^ *14c0:/,/^ *15c0:/p' work/disasm-arm.txt > work/slice-e.txt
-          emit "RM-718 early MMU-state tests, ARM disassembly (image+0x14c0..0x15c0)" work/slice-e.txt
+          sed -n '/^ *1000:/,/^ *1140:/p' work/disasm-arm.txt > work/slice-e.txt
+          emit "RM-718 stub entry code, ARM disassembly (image+0x1000..0x1140)" work/slice-e.txt
           sed -n '/^ *15c0:/,/^ *16c0:/p' work/disasm-arm.txt > work/slice-f.txt
           emit "RM-718 page-table install helper tail, ARM disassembly (image+0x15c0..0x16c0)" work/slice-f.txt
           sed -n '/^ *16c0:/,/^ *1800:/p' work/disasm-arm.txt > work/slice-g.txt
@@ -283,15 +283,20 @@ jobs:
           emit "RM-718 stub entry path 5, ARM disassembly (image+0x740..0x840)" work/slice-s5.txt
           sed -n '/^ *840:/,/^ *980:/p' work/disasm-arm.txt > work/slice-s6.txt
           emit "RM-718 stub entry path 6, ARM disassembly (image+0x840..0x980)" work/slice-s6.txt
-          python3 - <<'PY' > work/hexdump.txt
+          python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
-          for base, span in ((0x2400, 0x500),):
+          def dump(out, base, span):
               for off in range(base, base + span, 16):
                   chunk = data[off:off+16]
                   words = [int.from_bytes(chunk[i:i+4], 'little') for i in (0, 4, 8, 12)]
-                  print('+%04x: %s' % (off, ' '.join('%08x' % w for w in words)))
+                  out.write('+%04x: %s\n' % (off, ' '.join('%08x' % w for w in words)))
+          with open('work/hexdump.txt', 'w') as out:
+              dump(out, 0x2400, 0x500)
+          with open('work/hexdump2.txt', 'w') as out:
+              dump(out, 0x1900, 0x100)
           PY
           emit "RM-718 image words at +0x2400..+0x2900 (config struct, dc4 table, region pairs)" work/hexdump.txt
+          emit "RM-718 image words at +0x1900..+0x1a00 (context-struct template at +0x19e4)" work/hexdump2.txt
           # Locate the tagged list the 0x1dbc walk dereferences at VA 0xeb000778: scan the image
           # for heads from which walk(tag=4) succeeds (deep chains allowed), rank by whether the
           # tag-4 node's fields look like pointers, then by whether the derived context base
