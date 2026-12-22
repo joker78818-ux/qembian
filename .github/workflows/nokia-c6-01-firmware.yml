@@ -217,18 +217,19 @@ jobs:
           exit $rc
 
       # Best-effort evidence: disassemble the early XIP code the trace pointed
-      # at (image+0x1000..0x2000; PCs are physical there, hence --adjust-vma).
+      # at (image+0x0..0x2000; PCs are physical there, hence --adjust-vma=0).
       # Full ARM+Thumb views go into the bundle; selected ARM slices are emitted
-      # as check annotations (each kept under GitHub's annotation truncation):
-      # all CP15 accesses (MMU setup), the setup slice computing the vector
-      # words, the 0x1cd8 helper body, and the called routines. Never fails.
-      - name: Disassemble the early XIP code (image+0x1000..0x2000)
+      # as check annotations (each kept under GitHub's annotation truncation, and
+      # at most 9 per step): all CP15 accesses (MMU setup), the setup slice
+      # computing the vector words, the 0x1cd8 helper body, and the called
+      # routines. Never fails the job.
+      - name: Disassemble the early XIP code (image+0x0..0x2000)
         run: |
           set +e
           mkdir -p work
-          dd if=work/core.bin of=work/slice.bin bs=1 skip=4096 count=4096 status=none 2>>firmware.log
-          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0x1000 work/slice.bin > work/disasm-arm.txt 2>>firmware.log
-          arm-none-eabi-objdump -D -b binary -m arm -M force-thumb --adjust-vma=0x1000 work/slice.bin > work/disasm-thumb.txt 2>>firmware.log
+          dd if=work/core.bin of=work/slice.bin bs=1 skip=0 count=8192 status=none 2>>firmware.log
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 work/slice.bin > work/disasm-arm.txt 2>>firmware.log
+          arm-none-eabi-objdump -D -b binary -m arm -M force-thumb --adjust-vma=0 work/slice.bin > work/disasm-thumb.txt 2>>firmware.log
           emit() { # $1 = annotation title, $2 = file holding the lines
             local msg
             msg=$(sed 's/%/%25/g' "$2" | awk '{printf "%s%s", sep, $0; sep="%0A"}')
@@ -237,7 +238,7 @@ jobs:
             fi
           }
           grep -E -B1 -A1 'mcr|mrc' work/disasm-arm.txt | head -n 90 > work/cp15.txt 2>/dev/null
-          emit "RM-718 CP15 accesses in early XIP code (mcr/mrc, image+0x1000..0x2000)" work/cp15.txt
+          emit "RM-718 CP15 accesses in early XIP code (mcr/mrc, image+0x0..0x2000)" work/cp15.txt
           sed -n '/^ *1b0c:/,/^ *1c30:/p' work/disasm-arm.txt > work/slice-a.txt
           emit "RM-718 XIP setup A, ARM disassembly (image+0x1b0c..0x1c30)" work/slice-a.txt
           sed -n '/^ *1ca0:/,/^ *1d28:/p' work/disasm-arm.txt > work/slice-b.txt
@@ -254,8 +255,26 @@ jobs:
           emit "RM-718 page-table builder installs, ARM disassembly (image+0x16c0..0x1800)" work/slice-g.txt
           sed -n '/^ *1800:/,/^ *18e0:/p' work/disasm-arm.txt > work/slice-h.txt
           emit "RM-718 XIP helpers, ARM disassembly (image+0x1800..0x18e0)" work/slice-h.txt
+          true
+
+      # Second evidence step (the disassembly step above already emits 9 annotations and
+      # GitHub keeps only the first ~10 per step): the install-wrapper slice, the entry
+      # region the reset path branches to (image+0x200), the image hexdump, and the
+      # tag-list scan. Never fails the job.
+      - name: Scan the core image for the tag list (entry slice, hexdump, walk scan)
+        run: |
+          set +e
+          emit() { # $1 = annotation title, $2 = file holding the lines
+            local msg
+            msg=$(sed 's/%/%25/g' "$2" | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            if [ -n "$msg" ]; then
+              echo "::warning title=$1::$msg"
+            fi
+          }
           sed -n '/^ *18e0:/,/^ *1a00:/p' work/disasm-arm.txt > work/slice-i.txt
           emit "RM-718 XIP install wrapper, ARM disassembly (image+0x18e0..0x1a00)" work/slice-i.txt
+          sed -n '/^ *200:/,/^ *340:/p' work/disasm-arm.txt > work/slice-j.txt
+          emit "RM-718 stub entry region, ARM disassembly (image+0x200..0x340)" work/slice-j.txt
           python3 - <<'PY' > work/hexdump.txt
           data = open('work/core.bin', 'rb').read()
           for base in (0x0, 0x700, 0x1ad0):
@@ -300,7 +319,7 @@ jobs:
               return None, 0
           cands = []
           for hoff in range(0, lim - 12, 4):
-              if words[hoff//4] > 0x100:   # first tag of a real list head is a small int
+              if words[hoff//4] > 0x100000:   # first tag of a real list head is a small int
                   continue
               W = 0xEB000778 - hoff
               node, hops = walk(hoff, 4, W)
@@ -311,8 +330,8 @@ jobs:
               sl = (f8 + f12 - 0x300000) & 0xFFFFFFFF
               others = ''.join('Y' if walk(hoff, t, W)[0] is not None else '-' for t in (22, 13, 10, 0))
               cands.append((others.count('Y'), hops, hoff, node, f8, f12, sl, others))
-          cands.sort(key=lambda c: (-c[0], c[1]))
-          print('walk heads reaching tag4 (first-tag<=0x100): %d; top %d (tags matched desc, hops asc):'
+          cands.sort(key=lambda c: (-c[0], -c[1]))
+          print('walk heads reaching tag4 (first-tag<=0x100000): %d; top %d (tags matched desc, hops desc):'
                 % (len(cands), min(30, len(cands))))
           for _, hops, hoff, node, f8, f12, sl, others in cands[:30]:
               print('head=+0x%x node4=+0x%x hops=%d [n+8]=0x%08x [n+12]=0x%08x sl=0x%08x tags22/13/10/0=%s'

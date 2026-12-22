@@ -92,6 +92,18 @@ image scan found **no** walk head reaching tag 4 with `sl` in the guessed 0x3000
 rescanning unfiltered (every tag-4-reaching head, ranked by tags 22/13/10/0 reachability) to
 separate a wrong `sl` window from a list built at runtime.
 
+Builder/allocator slices (run 51143162169) [V disasm]: 0x167c allocates L1 (`[sl+12]`) and L2
+tables, installs `L1[0xF80] = L2|0x11` for VA 0xF8000000 and copies the L1 to a 0xF4000000
+window; the relocator at 0x1718 identity-maps the executing section and rebases the context
+to VA 0xF0000000 (`sl=0xF0000000`, pointer fields fixed up from a baked offset table ending
+0xFFFFFFFF). Helpers 0x1808/0x1858/0x18bc/0x18e8 are an interval allocator over a region table
+built at 0x1984 (at `sl+0x1780`) from the list at `[sl+20]`. So the stub's VA map (0x30000000
+data, 0xF0000000 context, 0xF4000000 L1 copy, 0xF8000000 ROM) is built by this code; the
+0xEB000000 section target is still unseen — likely in the entry region 0x200..0x1000 (now
+sliced as well). Operational note: GitHub keeps only the first ~10 annotations per step, which
+dropped the hexdump/scan emits in run 51143162169; evidence emits are now split across two
+steps, and the tag-list scan is rerun unfiltered with a wider first-tag prefilter.
+
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
 (display), MMC, USB, I2C (touch controller, audio codec, NFC), the mailbox/DSP. There is no
