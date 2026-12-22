@@ -47,9 +47,16 @@ No peripheral access yet. The workflow also disassembles image+0x1000..0x2000 (A
 into the bundle, ARM excerpt annotated). From the ARM view [V disasm]: at 0x1b04 an
 `stmia r9!,{r0-r3}` writes the four branch words to `*0x1df4` (= VA 0x30003810); CP15 ID/SCTLR
 are read (`mrc`) and saved into the 0x30003ed0 table; at 0x1bc0 `r1 = [0x30003818]` (the `bl`
-encoding 0xeb000778) is passed to the routine at 0x1dbc, which saves its args and then loops
-at 0x1dc0 reading [r1]/[r1+4]. So on real hardware PA/VA 0xeb000778 is dereferenced too — what
-the loop waits for there is in the 0x1dbc body (next annotation slice).
+encoding 0xeb000778) is passed to the routine at 0x1dbc. That routine's body [V disasm] is a
+**tagged linked-list walk**: `ldm r1,{r2,r3}` reads tag=`[r1]`, next=`[r1+4]`; tag 3 follows the
+pointer at `[r1+8]`, tag==r0 (wanted) returns the node, tag 2 returns NULL, anything else
+advances `r1 += [r1+4]`. In QEMU the node address 0xeb000778 reads back tag 0 / next 0 (the
+unmodelled stand-in returns 0 for never-written words), so `r1` never advances: an infinite
+loop, exactly the observed spin. The walk is first entered from the helper at 0x1cd8 (`lr` =
+0x1cec in the trace), which loads `r1 = [0x30003818]` at 0x1ce4. What VA 0xeb000778 resolves to
+on hardware (MMU state / early mappings set up by `mcr` writes) is the next evidence to pull:
+the workflow now also annotates all CP15 accesses in image+0x1000..0x2000 and the setup slices
+around 0x1aa0..0x1d28 (incl. the 0x1cd8 body).
 
 Not modelled yet: the INTCPS interrupt controller (a logger; the UART3 IRQ goes nowhere),
 PRCM (clocks/resets/power — firmware will poll it), GPMC flash geometry beyond the CS0 alias, SDRC timing, DSS
