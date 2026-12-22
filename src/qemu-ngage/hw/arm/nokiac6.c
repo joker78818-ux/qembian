@@ -1,6 +1,6 @@
 /*
- * Nokia C6-01 (RM-744, Series 80-style slide-out QWERTY on Symbian^3 / EKA2) bring-up board:
- * -M nokiac6. docs/devices/nokia-c6-01-rm744/bring-up.md has the evidence for every value here
+ * Nokia C6-01 (RM-718, Series 80-style slide-out QWERTY on Symbian^3 / EKA2) bring-up board:
+ * -M nokiac6. docs/devices/nokia-c6-01-rm718/bring-up.md has the evidence for every value here
  * (peripheral bases from the public TI OMAP3430 TRM; the firmware image layout is still [I]).
  *
  * Unlike the EKA1 boards, whose SoCs have no public datasheet and were modelled from the phone's
@@ -20,7 +20,7 @@
  * Options: -M nokiac6,rom=FILE[,entry=ADDR]
  *   FILE  a raw EKA2 core image, loaded at the SDRAM base 0x80000000 [I: the exact file the
  *         bootloader hands over, and the entry offset inside it, are to be confirmed from a
- *         real RM-744 image]
+ *         real RM-718 image]
  *   ADDR  the reset PC (hex or decimal, default 0x80000000)
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -205,7 +205,7 @@ static void nokiac6_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(oc, "rom", "raw EKA2 core image, loaded at the SDRAM base 0x80000000");
     object_class_property_add_str(oc, "entry", c6_get_entry, c6_set_entry);
     object_class_property_set_description(oc, "entry", "reset PC (hex), default 0x80000000");
-    mc->desc = "Nokia C6-01 (RM-744, TI OMAP3430 Cortex-A8, Symbian^3 EKA2) bring-up board";
+    mc->desc = "Nokia C6-01 (RM-718, TI OMAP3430 Cortex-A8, Symbian^3 EKA2) bring-up board";
     mc->init = nokiac6_init;
     mc->ignore_memory_transaction_failures = true;
     mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-a8");
