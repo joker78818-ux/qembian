@@ -248,15 +248,71 @@ jobs:
           emit "RM-718 XIP setup C, ARM disassembly (image+0x1a00..0x1b08)" work/slice-d.txt
           sed -n '/^ *14c0:/,/^ *15c0:/p' work/disasm-arm.txt > work/slice-e.txt
           emit "RM-718 early MMU-state tests, ARM disassembly (image+0x14c0..0x15c0)" work/slice-e.txt
+          sed -n '/^ *15c0:/,/^ *16c0:/p' work/disasm-arm.txt > work/slice-f.txt
+          emit "RM-718 page-table install helper tail, ARM disassembly (image+0x15c0..0x16c0)" work/slice-f.txt
           python3 - <<'PY' > work/hexdump.txt
           data = open('work/core.bin', 'rb').read()
-          for base in (0x0, 0x700):
+          for base in (0x0, 0x700, 0x1ad0):
               for off in range(base, base + 0x100, 16):
                   chunk = data[off:off+16]
                   words = [int.from_bytes(chunk[i:i+4], 'little') for i in (0, 4, 8, 12)]
                   print('+%04x: %s' % (off, ' '.join('%08x' % w for w in words)))
           PY
-          emit "RM-718 image words at +0x0..+0x100 and +0x700..+0x800 (walk node candidate at +0x778)" work/hexdump.txt
+          emit "RM-718 image words at +0x0..+0x100, +0x700..+0x800, +0x1ad0..+0x1bd0" work/hexdump.txt
+          # Locate the tagged list the 0x1dbc walk dereferences at VA 0xeb000778: scan the image
+          # for a head from which walk(tag=4) succeeds with a plausible context base
+          # (sl = [node+8]+[node+12]-0x300000 in the stub's 0x30000000 window), and report
+          # whether tags 22/13/10/0 are reachable from the same head.
+          python3 - <<'PY' > work/scan.txt
+          import struct
+          data = open('work/core.bin', 'rb').read()
+          nwords = len(data) // 4
+          words = struct.unpack('<%dI' % nwords, data[:nwords*4])
+          lim = len(data)
+          def walk(head, want, W):
+              off = head
+              for _ in range(64):
+                  if off < 0 or off + 12 > lim or off & 3:
+                      return None
+                  i = off // 4
+                  tag, nxt, ptr = words[i], words[i+1], words[i+2]
+                  if tag == 3:
+                      noff = ptr - W
+                      if noff < 0 or noff + 12 > lim:
+                          noff = ptr - 0x80000000
+                      if noff < 0 or noff + 12 > lim:
+                          return None
+                      off = noff
+                      continue
+                  if tag == want:
+                      return off
+                  if tag == 2:
+                      return None
+                  off += nxt
+              return None
+          hits = []
+          for hoff in range(0, lim - 12, 4):
+              if words[hoff//4] > 0x100:   # first tag of a real list head is a small int
+                  continue
+              W = 0xEB000778 - hoff
+              node = walk(hoff, 4, W)
+              if node is None:
+                  continue
+              i = node // 4
+              f8, f12 = words[i+2], words[i+3]
+              sl = (f8 + f12 - 0x300000) & 0xFFFFFFFF
+              if not (0x30000000 <= sl < 0x32000000):
+                  continue
+              others = ''.join('Y' if walk(hoff, t, W) is not None else '-' for t in (22, 13, 10, 0))
+              hits.append('head=+0x%x node4=+0x%x [n+8]=0x%08x [n+12]=0x%08x sl=0x%08x tags22/13/10/0=%s'
+                          % (hoff, node, f8, f12, sl, others))
+              if len(hits) >= 12:
+                  break
+          print('walk-head candidates (tag4 found, sl in 0x30000000..0x32000000): %d' % len(hits))
+          for h in hits:
+              print(h)
+          PY
+          emit "RM-718 tag-list scan of core image (walk heads reaching tag 4)" work/scan.txt
           true
 
       - name: Smoke-boot on -M nokiac6 (bounded)
