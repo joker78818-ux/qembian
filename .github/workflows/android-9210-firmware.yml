@@ -1,0 +1,186 @@
+# Android 9210 firmware bundle: the setup+bundling half of the android-9210 tutorial
+# (android-9210/README.md), done on the runner instead of a PC.
+#
+# Downloads the Nokia 9210 (RAE-3) firmware set from the Internet Archive
+# (item Nokia_firmware_other, file "9210 RAE-3.zip", SHA-1 pinned below and
+# verified), unpacks the V4.14 package until the .130 main file appears, runs
+# android-9210/tools/make_bundle.py, and uploads the result as the
+# nokia9210-bundle artifact (a zip holding the nokia9210/ bundle directory:
+# extract it on the phone and put the folder into the app's bundles/ — the
+# README's tutorial covers both that and the push_bundle.sh route).
+#
+# No firmware is committed to the repository: it is fetched at run time from
+# the public archive, transformed by the same extractor the desktop uses,
+# and published only as a short-lived workflow artifact (30 days; the weekly
+# schedule re-makes it). Run manually (workflow_dispatch, optionally forcing
+# a fresh download past the cache) or let the schedule refresh it.
+
+name: Android 9210 firmware bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_download:
+        description: "Re-download the firmware zip instead of using the cached copy"
+        type: boolean
+        default: false
+  schedule:
+    # Mondays 05:17 UTC: keep a fresh bundle downloadable (the download cache
+    # makes this cheap; the artifact's 30-day retention then never lapses).
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android9210-firmware-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # archive.org metadata for item Nokia_firmware_other, file "9210 RAE-3.zip"
+  # (257766780 bytes): the tutorial's step 2 gives the same values to check by hand.
+  FW_ZIP_URL: "https://archive.org/download/Nokia_firmware_other/9210%20RAE-3.zip"
+  FW_ZIP_SHA1: "bcbec8fbf875d0755d28d420a9fa91854b6e7bc6"
+
+jobs:
+  bundle:
+    name: Firmware bundle (9210 RAE-3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the firmware zip
+        uses: actions/cache@v4
+        with:
+          path: downloads-firmware
+          key: nokia9210-rae3-${{ env.FW_ZIP_SHA1 }}
+          restore-keys: |
+            nokia9210-rae3-
+
+      # 7z unpacks the Phoenix package's self-extractor without running it.
+      # (The runner image's Microsoft apt repo currently answers 403 with an
+      # expired signing key and aborts apt-get update; nothing here needs it.)
+      - name: Install 7-Zip
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends p7zip-full
+
+      - name: Download and verify the firmware zip
+        run: |
+          set +e
+          mkdir -p downloads-firmware
+          ZIP="downloads-firmware/9210 RAE-3.zip"
+          if [ "${{ inputs.force_download }}" = "true" ]; then rm -f "$ZIP"; fi
+          if [ ! -f "$ZIP" ]; then
+            curl -L --fail --retry 3 -o "$ZIP" "$FW_ZIP_URL" >> firmware.log 2>&1
+            rc=$?
+            if [ $rc -ne 0 ]; then
+              tail -n 60 firmware.log
+              tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+              echo "::error title=Firmware download failed::$tailmsg"
+              exit 1
+            fi
+          fi
+          ls -lh "$ZIP" >> firmware.log 2>&1
+          echo "$FW_ZIP_SHA1  $ZIP" | sha1sum -c - >> firmware.log 2>&1
+          rc=$?
+          tail -n 60 firmware.log
+          if [ "$rc" -ne 0 ]; then
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=Firmware checksum mismatch::$tailmsg"
+          fi
+          exit $rc
+
+      - name: Unpack until the .130 main file
+        run: |
+          set +e
+          mkdir -p work
+          python3 -m zipfile -e "downloads-firmware/9210 RAE-3.zip" work >> firmware.log 2>&1
+          FW=$(find work -iname '*.130' | head -n 1)
+          if [ -z "$FW" ]; then
+            EXE=$(find work -iname '*.exe' | head -n 1)
+            echo "no loose .130; unpacking $EXE with 7z" >> firmware.log
+            7z x -y -owork/fw "$EXE" >> firmware.log 2>&1
+            FW=$(find work/fw -iname '*.130' | head -n 1)
+          fi
+          if [ -z "$FW" ]; then
+            echo "7z found no .130 (not a self-extractor 7z knows?); trying zipfile on the exe" >> firmware.log
+            python3 -m zipfile -e "$EXE" work/fw2 >> firmware.log 2>&1
+            FW=$(find work/fw2 -iname '*.130' | head -n 1)
+          fi
+          tail -n 60 firmware.log
+          if [ -z "$FW" ]; then
+            find work -type f >> firmware.log 2>&1
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=No .130 main file in the firmware package::$tailmsg"
+            exit 1
+          fi
+          echo "main firmware file: $FW" >> firmware.log
+          echo "FWDIR=$(dirname "$FW")" >> "$GITHUB_ENV"
+          echo "FWMAIN=$(basename "$FW")" >> "$GITHUB_ENV"
+
+      - name: Make the bundle
+        run: |
+          set +e
+          python3 android-9210/tools/make_bundle.py "$FWDIR" --main "$FWMAIN" >> firmware.log 2>&1
+          rc=$?
+          tail -n 60 firmware.log
+          if [ "$rc" -ne 0 ]; then
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=Bundle creation failed::$tailmsg"
+          fi
+          exit $rc
+
+      - name: Zip the bundle and summarize
+        run: |
+          set +e
+          python3 - <<'PY' >> firmware.log 2>&1
+          import hashlib, os, zipfile
+          src = 'build/android-9210/bundles'
+          out = 'nokia9210-bundle.zip'
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+              for dirpath, _, files in os.walk(src):
+                  for f in sorted(files):
+                      p = os.path.join(dirpath, f)
+                      z.write(p, os.path.relpath(p, src))
+          data = open(out, 'rb').read()
+          print('%s: %d bytes, sha256 %s' % (out, len(data), hashlib.sha256(data).hexdigest()))
+          PY
+          rc=$?
+          tail -n 60 firmware.log
+          if [ "$rc" -ne 0 ]; then
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=Packaging failed::$tailmsg"
+            exit 1
+          fi
+          {
+            echo "## Nokia 9210 firmware bundle"
+            echo
+            echo 'Download the **nokia9210-bundle** artifact below, extract it on the phone, and put the'
+            echo '`nokia9210/` folder into `Android/data/org.qembian.phone9210/files/bundles/`'
+            echo '(android-9210/README.md, tutorial) — or push it from a PC with push_bundle.sh instead.'
+            echo
+            echo '```'
+            cat build/android-9210/bundles/nokia9210/bundle.json
+            echo '```'
+            sha256sum nokia9210-bundle.zip
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: nokia9210-bundle
+          path: nokia9210-bundle.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-9210-firmware-logs
+          path: firmware.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -24,11 +24,13 @@ have_image() {
 case "$KIND" in
   legacy)
     IMAGE="${IMAGE:-localhost/qembian-legacy:squeeze-i386}"
+    # podman takes --arch; docker/buildx does not ("unknown flag: --arch", exit 125) and wants --platform
+    archflag=(--arch 386); [ "$ENGINE" = docker ] && archflag=(--platform linux/386)
     if ! have_image "$IMAGE"; then
       echo ">> building container image $IMAGE" >&2
-      "$ENGINE" build --arch 386 -t "$IMAGE" -f "$ROOT/container/Containerfile" "$ROOT/container" >&2
+      "$ENGINE" build "${archflag[@]}" -t "$IMAGE" -f "$ROOT/container/Containerfile" "$ROOT/container" >&2
     fi
-    exec "$ENGINE" run --rm "${tty_flags[@]}" "${userns[@]}" --arch 386 \
+    exec "$ENGINE" run --rm "${tty_flags[@]}" "${userns[@]}" "${archflag[@]}" \
       -v "$ROOT:/work:z" -w /work \
       -e HOME=/work/build/home -e SYBORG_IN_CONTAINER=1 \
       ${CONTAINER_ARGS:-} \

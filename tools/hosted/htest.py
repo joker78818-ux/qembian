@@ -298,7 +298,10 @@ def newer(out, srcs):
 # ---- hosted-arm64: the ILP32 build (GCC 14 -mabi=ilp32; clang's ELF ILP32 emits the LP64 layout). Always
 # -ffreestanding: without it <stdint.h> comes from the LP64 sysroot and uint64_t is a 4-byte `unsigned long`
 # (docs/hosted-eka2/arm64/hacks.md). No libgcc exists for ILP32: -mno-outline-atomics keeps __atomic inline.
-GCC_A64 = 'aarch64-suse-linux-gcc'
+# the author's SUSE cross GCC by preference, any other aarch64 GNU GCC (e.g. Ubuntu's
+# aarch64-linux-gnu-gcc in CI) otherwise: resolved by name here so an ARM-only build
+# still imports on a machine with no a64 compiler at all
+GCC_A64 = shutil.which('aarch64-suse-linux-gcc') or 'aarch64-linux-gnu-gcc'
 CC_A64 = [GCC_A64, '-mabi=ilp32', '-march=armv8-a', '-mno-outline-atomics', '-O2', '-g', '-ffreestanding',
           '-fno-stack-protector', '-fno-pic', '-fno-builtin', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
           '-fno-omit-frame-pointer', '-ffixed-x18', '-Wall', '-Wno-unused-parameter', '-Wno-misleading-indentation',
@@ -436,10 +439,56 @@ def build_a64():
     return init, tests
 
 
+def gen_execpers_map():
+    """execpers_map.h with every personality's tables, regenerated when stale (as htest_x64.kernel_headers
+    does): tools/device.py build generates it for the QEMU kernel, but a clean EPOCROOT has only the
+    sym92-only header the patches seed it with, and sexecpers.cpp names EXEC91_FAST_COUNT and friends
+    from the other personalities. Returns the header path (for object dependencies), or None."""
+    k = os.path.join(EKA, 'kernel')
+    table = os.path.join(k, 'execpers_map.h')
+    execs = os.path.join(k, 'execs.txt')
+    pers = os.path.join(ROOT, 'personalities')
+    maps = [os.path.join(pers, p, 'exec.map') for p in sorted(os.listdir(pers))
+            if os.path.isfile(os.path.join(pers, p, 'exec.map'))]
+    gen = os.path.join(ROOT, 'tools/personality/gen_exec_map.py')
+    if not (maps and os.path.isfile(execs)):
+        return table if os.path.isfile(table) else None
+    stale = True
+    if os.path.isfile(table):
+        try:
+            stale = 'EXEC92_MAX_FAST' not in open(table).read() or \
+                any(os.path.getmtime(f) > os.path.getmtime(table) for f in [gen, execs] + maps)
+        except OSError:
+            stale = True
+    if stale:
+        run([sys.executable, '-I', gen, execs, table] +
+            ['%s=%s' % (os.path.basename(os.path.dirname(m)), m) for m in maps])
+    return table
+
+
+def gen_keyboard_map():
+    """syborg_keyboard_map.h (the guest EKEYB table syborg_keyboard.h includes), generated into the
+    EPOCROOT baseport from the device's keymap - scripts/build-syborg.sh does this for the QEMU kernel
+    and htest_x64 for its own, so a clean EPOCROOT has no file and the hosted Ekeyb module did not
+    compile. Rewritten only when the content changes (the device may change between runs)."""
+    keys = os.path.join(ROOT, 'build/epocroot/sf/adapt/qemu/baseport/syborg/keyboard/syborg_keyboard_map.h')
+    if not os.path.isdir(os.path.dirname(keys)):
+        return None
+    cmd = [sys.executable, '-I', os.path.join(ROOT, 'tools/device.py'), 'gen', 'keymap-header'] + ([DEVICE] if DEVICE else [])
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode:
+        sys.exit('htest: %s\n%s%s' % (' '.join(cmd), r.stdout.decode(errors='replace'), r.stderr.decode(errors='replace')))
+    if not os.path.isfile(keys) or open(keys, 'rb').read() != r.stdout:
+        open(keys, 'wb').write(r.stdout)
+    return keys
+
+
 def kernel_layer(bout, rt, nk, hdrs, link, x64_cc=None, selected=None):
     """the kernel layer (generic EPL kernel sources + our memory model, kernel platform, test variant, built-in
     kernel modules) and the kn_* tests, for the CPU of KCPU: arm (clang, ARM32) or a64 (GCC 14 ILP32, hosted-arm64
     P3a). link(o, name, objs) links one kn_* test and returns its executable."""
+    table = gen_execpers_map()
+    keys = gen_keyboard_map()
     ilp32 = KCPU in ('a64', 'x64')
     kfl = kernel_flags_a64() if ilp32 else kernel_flags()
     if KCPU == 'x64':
@@ -456,7 +505,7 @@ def kernel_layer(bout, rt, nk, hdrs, link, x64_cc=None, selected=None):
               '-I', os.path.join(EKA, 'include/kernel'), '-I', os.path.join(EKA, 'common'),
               '-I', os.path.join(EKA, 'include/drivers'), '-D__EXPORT_MEMCPY__']
     if nk:
-        khdrs = hdrs + nk_headers() + glob.glob(os.path.join(SRC, 'kernel/linux/*.h')) + [os.path.join(SRC, 'guest', 'guest.h')] + \
+        khdrs = hdrs + [t for t in (table, keys) if t] + nk_headers() + glob.glob(os.path.join(SRC, 'kernel/linux/*.h')) + [os.path.join(SRC, 'guest', 'guest.h')] + \
             glob.glob(os.path.join(SRC, 'memmodel/linux/*.h')) + glob.glob(os.path.join(SRC, 'include/*.h')) + \
             glob.glob(os.path.join(SRC, 'include/board/*.h')) + [os.path.join(ROOT, 'src/standins/_shared/iscpeer.inl'), os.path.join(ROOT, 'src/standins/_shared/iscrx.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_modem_core.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_ccpu.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_light.h'), os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_hostbridge.h')]
         # array_eabi: the ARM EABI's __cxa_vec_*/__aeabi_vec_* helpers; GCC for arm64 emits array new/delete inline and
@@ -786,7 +835,11 @@ def rom_setup(dev, variant=None, stock_core=False, hosted_image=None):
                              capture_output=True, text=True, check=True).stdout
     except subprocess.CalledProcessError:
         return None, None
-    paths = dict(l.split(None, 1) for l in out.splitlines() if ' ' in l)
+    paths = {}
+    for l in out.splitlines():   # 'key value' lines; the value is empty (a lone key) when no ROM store is set up
+        p = l.split(None, 1)
+        if p:
+            paths[p[0]] = p[1] if len(p) > 1 else ''
     # the composed (hybrid) ROM, as the ARM machine boots it: the phone's user side at its own addresses,
     # our kernel-side modules (the hosted kernel substitutes its own builds of them by name) and our
     # header (personality bits). EUSER is the phone's: its exports/stubs come from the stock index.

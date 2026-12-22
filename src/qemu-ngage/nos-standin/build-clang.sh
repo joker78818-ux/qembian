@@ -20,8 +20,18 @@ W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 # build SRC LOAD (NOS entry, virtual) PREFIX (C names) OUT [as options, e.g. --defsym NHL2=1]
 build() {
   local src=$1 load=$2 prefix=$3 out=$4; shift 4
-  local defs=(); while [ $# -gt 0 ]; do [ "$1" = --defsym ] && { defs+=("-Wa,--defsym,$2"); shift; }; shift; done
-  "${CLANG:-clang}" --target=arm-none-eabi -march=armv4t -marm -c "${defs[@]}" -o "$W/s.o" "$src"
+  local defs=(); while [ $# -gt 0 ]; do [ "$1" = --defsym ] && { defs+=("$2"); shift; }; shift; done
+  # The defsyms are assembler symbols (the .S files .ifndef/.equ defaults and derived values from them,
+  # RAM + 0x100 and friends), so they must exist before assembly: -Wa,--defsym is rejected by clang 18
+  # ("unsupported argument '--defsym' to option '-Wa,'") and a link-time --defsym would be too late.
+  # Define them with .equ lines in a file -include'd ahead of the source instead.
+  local defargs=()
+  if [ "${#defs[@]}" -gt 0 ]; then
+    : > "$W/defs.s"
+    for d in "${defs[@]}"; do printf '.equ %s, %s\n' "${d%%=*}" "${d#*=}" >> "$W/defs.s"; done
+    defargs=(-include "$W/defs.s")
+  fi
+  "${CLANG:-clang}" --target=arm-none-eabi -march=armv4t -marm -c "${defargs[@]}" -o "$W/s.o" "$src"
   "${LLD:-ld.lld}" -Ttext="$load" -e _start -o "$W/s.elf" "$W/s.o"
   llvm-objcopy -O binary -j .text "$W/s.elf" "$W/s.bin"
   llvm-nm "$W/s.elf" | awk '$2 == "T" {print $3, $1}' | sort > "$W/syms"

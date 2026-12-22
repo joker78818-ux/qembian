@@ -130,7 +130,10 @@ def _rm320_flash_file():
     try:
         import nor
         return nor.device_c0r('nokia-n95-8gb-rm320')
-    except Exception:
+    except (Exception, SystemExit):
+        # nor.device_c0r raises SystemExit (BaseException, not Exception) when the ROM store has no C0R:
+        # uncaught here it killed the whole module at import in a clean checkout (CI, Python 3.12:
+        # nor.py imports there; on 3.11 its SyntaxError was caught by except Exception instead)
         return None
 
 
