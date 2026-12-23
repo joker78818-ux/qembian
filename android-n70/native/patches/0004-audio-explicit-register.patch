@@ -15,15 +15,27 @@
 +}
 --- a/audio/audio-mixeng-be.c
 +++ b/audio/audio-mixeng-be.c
-@@ -1356,6 +1356,7 @@
- static bool audio_mixeng_backend_realize(AudioBackend *abe,
-                                          Audiodev *dev, Error **errp)
- {
-+    fprintf(stderr, "qembian: mixeng realize enter\n");
-     AudioMixengBackend *be = AUDIO_MIXENG_BACKEND(abe);
+@@ -1360,6 +1360,7 @@
      AudioMixengBackendClass *k = AUDIO_MIXENG_BACKEND_GET_CLASS(be);
  
-@@ -1428,6 +1429,7 @@
+     be->dev = dev;
++    fprintf(stderr, "qembian: mixeng realize dev set\n");
+     if (!k->get_buffer_in) {
+         k->get_buffer_in = audio_generic_get_buffer_in;
+         k->put_buffer_in = audio_generic_put_buffer_in;
+@@ -1369,8 +1370,11 @@
+         k->put_buffer_out = audio_generic_put_buffer_out;
+     }
+ 
++    fprintf(stderr, "qembian: mixeng realize before nb_voices_out\n");
+     audio_init_nb_voices_out(be, k, 1);
++    fprintf(stderr, "qembian: mixeng realize after nb_voices_out\n");
+     audio_init_nb_voices_in(be, k, 0);
++    fprintf(stderr, "qembian: mixeng realize after nb_voices_in\n");
+ 
+     if (be->dev->timer_period <= 0) {
+         be->period_ticks = 1;
+@@ -1428,6 +1432,7 @@
  
  static void audio_mixeng_backend_class_init(ObjectClass *klass, const void *data)
  {
@@ -31,7 +43,7 @@
      AudioBackendClass *be = AUDIO_BACKEND_CLASS(klass);
  
      be->realize = audio_mixeng_backend_realize;
-@@ -1451,6 +1453,7 @@
+@@ -1451,6 +1456,7 @@
  
  static void audio_mixeng_backend_init(Object *obj)
  {
@@ -39,7 +51,7 @@
      AudioMixengBackend *s = AUDIO_MIXENG_BACKEND(obj);
  
      QLIST_INIT(&s->hw_head_out);
-@@ -1463,6 +1466,7 @@
+@@ -1463,6 +1469,7 @@
      assert(s->vmse != NULL);
  
      vmstate_register_any(NULL, &vmstate_audio, s);
@@ -47,7 +59,7 @@
  }
  
  static void audio_mixeng_backend_finalize(Object *obj)
-@@ -1779,4 +1783,11 @@
+@@ -1779,4 +1786,11 @@
      },
  };
  
@@ -60,3 +72,28 @@
 +{
 +    type_register_static_array(audio_types, ARRAY_SIZE(audio_types));
 +}
+--- a/audio/audio_template.h
++++ b/audio/audio_template.h
+@@ -40,11 +40,14 @@
+                                               AudioMixengBackendClass *k,
+                                               int min_voices)
+ {
++    fprintf(stderr, "qembian: init_nb_voices %s enter\n", NAME);
+     const char *be_name = object_class_get_name(OBJECT_CLASS(k));
+     int max_voices = glue(k->max_voices_, TYPE);
+     size_t voice_size = glue(k->voice_size_, TYPE);
+ 
+     glue(s->nb_hw_voices_, TYPE) = glue(audio_get_pdo_, TYPE)(s->dev)->voices;
++    fprintf(stderr, "qembian: init_nb_voices %s nb=%d max=%d voice_size=%zu\n",
++            NAME, glue(s->nb_hw_voices_, TYPE), max_voices, voice_size);
+     if (glue(s->nb_hw_voices_, TYPE) > max_voices) {
+         if (!max_voices) {
+ #ifdef DAC
+@@ -73,6 +76,7 @@
+         audio_bug("backend=`%s' voice_size=%zu max_voices=0",
+                   be_name, voice_size);
+     }
++    fprintf(stderr, "qembian: init_nb_voices %s exit\n", NAME);
+ }
+ 
+ static void glue (audio_pcm_hw_free_resources_, TYPE) (HW *hw)
