@@ -43,12 +43,27 @@ on the phone — get the firmware, make a bundle, import it, first start.
 The V 5.1003.3 set survives in community firmware archives — the owner's copy was
 `Nokia_N70-1_RM-84_V14.0_SW_5.1003.3.0.1.zip` (SHA-256
 `b56ef6c82bacc748d651638900c36087870da3225a3f8db425e9790ab06c1576`), holding the files under
-`Firmware/RM-84/`. Unlike the 9210 there is no CI shortcut for the N70 yet [doubt: no openly
-downloadable, hash-pinnable copy was found — the Internet Archive's `Nokia_BB5_firmwares` item
-locks its files, and the mirrors that carry the set gate downloads]: take the two files from
-any source you trust, verify the SHA-256 above, and never commit firmware files to git — they
-stay on your PC and your phone only. If you find a stable direct URL, a firmware workflow like
-android-9210's can be added on the same pattern (the pins above are what it would verify).
+`Firmware/RM-84/`. Take the two files from any source you trust, verify the SHA-256 above,
+and never commit firmware files to git — they stay on your PC and your phone only.
+
+**Shortcut — let GitHub Actions make the bundle (no PC).** The workflow
+[`.github/workflows/android-n70-firmware.yml`](../.github/workflows/android-n70-firmware.yml)
+does steps 2–3 on a runner: it downloads the same zip from its Google Drive mirror
+(firmwarefile.com's free mirror, file id pinned in the workflow), verifies the zip's and
+both files' SHA-256 against the pins above, runs `make_bundle.py`, and uploads the result
+as the **`nokian70-bundle`** artifact — a zip holding the `nokian70/` bundle folder. It
+runs weekly (Mondays, so a fresh bundle is always there; artifacts are kept 30 days) and on
+demand: on GitHub, *Actions → Android N70 firmware bundle → Run workflow* (tick the
+re-download box to bypass the cached zip). To import without a PC: download the artifact
+zip on the phone (GitHub sign-in needed), keep it as the downloaded zip, and in the app tap
+**Import bundle zip…** on the no-bundle screen and pick that zip — the app unwraps the
+zip-in-zip itself (the artifact download contains `nokian70-bundle.zip`) and puts the
+bundle in its own storage, so no file-manager move into `Android/data/` is needed. (Why
+Drive: no hash-pinnable copy of the V5.1003.3 set was found on the Internet Archive — the
+`Nokia_BB5_firmwares` item locks its files, and the `N0000` shard carries only the older
+5.0737.3.0.1 core, whose ROM the board's patches are not tuned for. The workflow's SHA-256
+pins make a substituted mirror fail loudly.) Steps 3–5 below remain the manual path and
+explain what the workflow does for you.
 
 ### 3. Make the bundle
 
@@ -149,7 +164,7 @@ with the factory-fresh command above to reseed). The APK itself updates independ
 | `no EKA1 ROM header` from make_bundle.py | wrong or corrupt core file, or a failed inflate — re-check the SHA-256 pins in step 1 |
 | `no .C0 core file` / `several .C0 files …` (and the `.V*` twins) | name the files with `--core` / `--variant` |
 | `is N bytes, not an N70 NAND` | the `--flash-from` file is not a kept N70 flash (must be 69,206,016 bytes); boot the desktop phone first so it creates a real one |
-| app shows "No Nokia N70 bundle" | bundle not imported yet — use the screen's **Import bundle zip…**, or imported by a release (non-debuggable) build where `run-as` fails — install `assembleDebug` and redo step 4; manual placement: `.../files/bundles/nokian70/qemu-args.txt` with `rom/` beside it (the screen lists the paths it searched, logcat `qembiann70` shows the found path) |
+| app shows "No Nokia N70 bundle" | bundle not imported yet — use the screen's **Import bundle zip…** with the downloaded `nokian70-bundle` artifact zip (the reliable no-PC route), or imported by a release (non-debuggable) build where `run-as` fails — install `assembleDebug` and redo step 4; manual placement: `.../files/bundles/nokian70/qemu-args.txt` with `rom/` beside it (the screen lists the paths it searched, logcat `qembiann70` shows the found path) |
 | app crashes right after importing / starting the phone | install the newest APK: the native library is 16 KB-page aligned for recent phones, and every import/start failure is reported on the no-bundle screen's "Last problem" text instead of crashing (a crash during QEMU start leaves a marker the next launch explains — bundle path, ROM path/size, NAND size, args); with a PC, `adb logcat -s qembiann70` has the stack traces |
 | long NOKIA-logo screen on first start | normal: the first boot formats C: (minutes, longer under TCG); watch logcat, don't kill the app |
 | city/time query doesn't advance | the joystick centre (**Select**) answers it; arrows move the selection |
@@ -200,4 +215,5 @@ and the QEMU tarball the desktop build uses (the root sources.lock), then builds
   native library and the release APK and runs the unit tests;
   `tests/androidn70_app_test.py` checks the app's wiring (manifest, bundle arguments, the
   board overlay in the native build, every drawn/hardware key against `nokia6630_keys.h`
-  RM84_KEYS). There is no firmware-bundle workflow for the N70 (step 2 above).
+  RM84_KEYS). [`.github/workflows/android-n70-firmware.yml`](../.github/workflows/android-n70-firmware.yml)
+  prepares the firmware bundle artifact from the pinned Drive mirror (step 2 above).

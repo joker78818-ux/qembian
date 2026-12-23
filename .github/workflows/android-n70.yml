@@ -7,9 +7,9 @@
 #   unit-tests  JVM unit tests + lintDebug for android-n70.
 #   apk         the native library (glib/pixman from android-n70/native/sources.lock and the
 #               QEMU tarball pinned in the root sources.lock, cross-built with the NDK), then
-#               ./gradlew assembleRelease. The APK bundles no firmware (make_bundle.py on the
-#               PC, push_bundle.sh to the phone; there is no CI firmware shortcut for the N70,
-#               see android-n70/README.md) and is signed with the debug key, like every local
+#               ./gradlew assembleRelease. The APK bundles no firmware (tools/make_bundle.py on
+#               the PC + push_bundle.sh, or the android-n70-firmware workflow's artifact; see
+#               android-n70/README.md) and is signed with the debug key, like every local
 #               build (app/build.gradle.kts: release signingConfig = debug).
 
 name: Android N70 (android-n70)
