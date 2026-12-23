@@ -147,6 +147,9 @@ jobs:
       - name: Make the bundle
         run: |
           set +e
+          # eka1/tools/rm1_nand.py imports numpy (the desktop had it; the runner's
+          # python3 -I does not) — install it system-wide, as with gdown above.
+          sudo python3 -m pip install --quiet --break-system-packages numpy >> firmware.log 2>&1
           python3 android-n70/tools/make_bundle.py "$FWDIR" >> firmware.log 2>&1
           rc=$?
           tail -n 60 firmware.log

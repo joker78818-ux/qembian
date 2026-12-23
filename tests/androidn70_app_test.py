@@ -262,6 +262,7 @@ class FirmwareWorkflow(unittest.TestCase):
         self.assertIn('b74582bd8052906ae9d7b22a53b6b01a86b574fb11493da70a3099bc4776af4f', text)   # the .C0's SHA-256
         self.assertIn('e6893e9f19fd1a93e0b36136fa89d61c174233bb29328fe1f6cd15051337e190', text)   # the .V05's SHA-256
         self.assertIn('android-n70/tools/make_bundle.py', text)
+        self.assertIn('numpy', text)   # rm1_nand.py imports it; the bare runner lacks it
         self.assertIn('name: nokian70-bundle', text)
         self.assertIn('nokian70-bundle.zip', text)
 
