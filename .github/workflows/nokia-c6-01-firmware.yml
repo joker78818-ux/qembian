@@ -545,6 +545,12 @@ jobs:
             if [ -n "$INFO" ]; then
               echo "::warning title=RM-718 boot trace (full summary in the bundle artifact)::$INFO"
             fi
+            B1=$( { awk '/^boot1 tail/{f=1;next} /^exceptions:/{f=0} f' work/boot-summary.txt | head -n 24;
+                    awk '/^dc4 targets:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 12; } \
+                   | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}' )
+            if [ -n "$B1" ]; then
+              echo "::warning title=RM-718 boot 1 tail + dc4 targets::$B1"
+            fi
           fi
           exit $rc
 
