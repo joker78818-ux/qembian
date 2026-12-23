@@ -269,6 +269,10 @@ class FirmwareWorkflow(unittest.TestCase):
         # throw away a verified download — run 51376110411 did exactly that).
         self.assertIn('fetch-zip:', text)
         self.assertIn('needs: fetch-zip', text)
+        # Drive's anonymous-download quota opens and closes run to run (observed);
+        # the fetch job retries across ~20 minutes to catch a brief opening.
+        self.assertIn('for attempt in 1 2 3 4 5 6', text)
+        self.assertIn('sleep 180', text)
         self.assertIn('nokian70-bundle.zip', text)
 
 
