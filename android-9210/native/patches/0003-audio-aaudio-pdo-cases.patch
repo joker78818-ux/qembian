@@ -1,0 +1,28 @@
+--- a/audio/audio.c
++++ b/audio/audio.c
+@@ -186,6 +186,7 @@
+         break
+ 
+         CASE(NONE, none, );
++        CASE(AAUDIO, aaudio, );
+ #ifdef CONFIG_AUDIO_ALSA
+         CASE(ALSA, alsa, Alsa);
+ #endif
+@@ -271,6 +272,8 @@
+     switch (dev->driver) {
+     case AUDIODEV_DRIVER_NONE:
+         return dev->u.none.out;
++    case AUDIODEV_DRIVER_AAUDIO:
++        return dev->u.aaudio.out;
+ #ifdef CONFIG_AUDIO_ALSA
+     case AUDIODEV_DRIVER_ALSA:
+         return qapi_AudiodevAlsaPerDirectionOptions_base(dev->u.alsa.out);
+@@ -330,6 +333,8 @@
+     switch (dev->driver) {
+     case AUDIODEV_DRIVER_NONE:
+         return dev->u.none.in;
++    case AUDIODEV_DRIVER_AAUDIO:
++        return dev->u.aaudio.in;
+ #ifdef CONFIG_AUDIO_ALSA
+     case AUDIODEV_DRIVER_ALSA:
+         return qapi_AudiodevAlsaPerDirectionOptions_base(dev->u.alsa.in);

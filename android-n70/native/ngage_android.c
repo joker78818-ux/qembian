@@ -33,6 +33,10 @@
 int backtrace(void **buffer, int size) __attribute__((weak));
 void backtrace_symbols_fd(void *const *buffer, int size, int fd) __attribute__((weak));
 
+/* aaudioaudio.c's backend type name, referenced from JNI start below so the
+   linker keeps that object (and its QOM registration) in this library */
+const char *qembian_aaudio_type_name(void);
+
 #define TAG "qembiann70"
 
 /* bionic has no POSIX shared memory; QEMU's memory backends that ask for it fail cleanly */
@@ -218,6 +222,7 @@ JNIEXPORT void JNICALL Java_org_qembian_phonen70_Native_start(JNIEnv *env, jclas
         return;
     }
     started = true;
+    __android_log_write(ANDROID_LOG_INFO, TAG, qembian_aaudio_type_name());
     log_redirect();
     q_argc = (*env)->GetArrayLength(env, args) + 1;
     q_argv = g_new0(char *, q_argc + 1);
