@@ -275,15 +275,16 @@ static const TypeInfo audio_types[] = {
 
 module_obj(TYPE_AUDIO_AAUDIO);
 
-/* Registered explicitly by ngage_android.c before qemu_init, not via the
-   usual DEFINE_TYPES constructor: in the Android .so that constructor never
-   fires (audio_be_new died on object_new("audio-aaudio") with the type
-   unknown — this file is pulled into the LTO link only by the entry point
-   below, and its registration constructor does not survive). Safe to call
-   before qemu_init: the type table exists since dlopen (qom-object.c's own
-   constructor creates it), and the parent types (audio-mixeng-backend and
-   up) only register later, inside qemu_init — parent resolution is lazy,
-   at first use. The flag keeps it a one-time registration. */
+/* Registered explicitly by ngage_android.c at QOM init (its module_init
+   entry runs inside qemu_init_subsystems), not via the usual DEFINE_TYPES
+   constructor: in the Android .so the audio backends' registration
+   constructors do not fire (audio_be_new died on object_new("audio-aaudio");
+   registering from JNI start instead died earlier, in
+   target_info_qom_set_target, which walks the type table before QOM init
+   and found the parent audio-mixeng-backend not there yet). The whole
+   chain — audio-backend, audio-mixeng-backend, audio-aaudio — is
+   registered by that one entry (patches/0004 for the first two); parents
+   resolve lazily at first use. The flag keeps it a one-time registration. */
 static bool qembian_aaudio_registered;
 
 void qembian_aaudio_register(void)
