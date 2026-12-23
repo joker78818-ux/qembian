@@ -35,22 +35,20 @@ FIASCO split → xzip inflate → `rm1_nand.py` NAND, plus `isi-replies-rm84.txt
 QMP screendump polling, and the RM84 keypad drawn under it. The bundle's `rom/nand.img` is the
 pristine NAND below; the board seeds the kept `n70.flash` from it on first start, so no
 `--flash-from` seed is needed (one can still be passed). Tutorial, firmware hashes and limits:
-[android-n70/README.md](../../../android-n70/README.md). The CI shortcut is
-`.github/workflows/android-n70-firmware.yml`: it downloads
-`RM-84_dp_v14.0_SW_5.1003.3.0.1_EURO.exe` (150.8 MB) from service-gsm.net's static
-Nokia/N70 (RM-84) directory (URL pinned there), verifies the exe/.C0/.V05 SHA-256 pins
-(the exe's pin is the ngfxe product catalog's value for this package — that catalog's
-.C0 pin for this build matches the desktop pin above, cross-validating the entry [I
-until a green CI run]), extracts the .C0/.V05 pair with 7z, runs `make_bundle.py` and
-uploads the `nokian70-bundle` artifact weekly. (It previously used firmwarefile.com's
-Google Drive mirror of the owner's zip; Drive's anonymous-download quota rejected most
-test dispatches — "Too many users have viewed or downloaded this file recently" — while
-one run (51376110411) downloaded and verified cleanly [V 2026-12-21], so the source was
-replaced. No hash-pinnable copy exists on the Internet Archive: the BB5 item locks its
-files, and the N0000 shard's 5.0737 core is not a substitute, the board's ROM patches
-are tuned for 5.1003.3.) The workflow's separate fetch job exists so a verified download
-is cached even if the bundle step later fails. `tests/androidn70_app_test.py`
-pins the app's wiring (and the workflow's pins) the same way the 9210's test does.
+[android-n70/README.md](../../../android-n70/README.md). The app also builds the bundle itself (`FirmwareBuilder.kt` — the prepare steps below in
+Kotlin, unit-tested against the Python tools' vectors down to a SHA-256-identical synthetic
+NAND image): give it the firmware zip on the phone (**Build bundle from firmware zip…** on
+the no-bundle screen), it checks the .C0/.V05 SHA-256 pins above and writes the bundle into
+its own storage. CI therefore no longer fetches the firmware: its earlier sources both
+proved unusable — firmwarefile.com's Google Drive mirror of the owner's zip died on Drive's
+anonymous-download quota (one run, 51376110411, did download and verify cleanly
+[V 2026-12-21]), and service-gsm.net's static Nokia/N70 (RM-84) directory needs a paid
+membership for downloads (dispatch 51394679863 [V 2026-12-23]); no hash-pinnable copy exists
+on the Internet Archive either (the BB5 item locks its files, and the N0000 shard's 5.0737
+core is not a substitute, the board's ROM patches are tuned for 5.1003.3).
+`.github/workflows/android-n70-firmware.yml` now only runs the builder's unit tests.
+`tests/androidn70_app_test.py` pins the app's wiring (and the builder's pins) the same way
+the 9210's test does.
 
 Prepare the images once (all git-ignored):
 
