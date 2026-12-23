@@ -105,4 +105,24 @@ class FiascoTest {
             Fiasco.split(badTag)
         }.message!!.contains("unknown tag"))
     }
+
+    @Test
+    fun trailingRecordWithHugeSizeEndsTheChain() {
+        // tools/fiasco.py reads size/location UNSIGNED: a trailing key/cert record whose
+        // "size" >= 0x80000000 simply ends the block chain past EOF. The real RM84 .C0
+        // has one at file offset 0x488c3b — reading it signed desynced the on-phone
+        // build mid-file ("negative size/location", reported on device 2026-12-23).
+        val data = container(
+            block(0x5D, 0x27, recordDesc("SOS*CORE", 4, 0x70000), latin("HDR!")),
+            block(0x54, 0x17, chunkDesc(2, 0x70400), latin("AB")),
+            block(0x5D, 0x28, recordDesc("CERT", 0x90000000.toInt(), 0), latin("xy")),
+        )
+        val parts = Fiasco.split(data)
+        assertEquals(2, parts.size)
+        assertEquals("SOS*CORE", parts[0].name)
+        assertArrayEquals(latin("AB"), parts[0].bin)
+        assertEquals("CERT", parts[1].name)
+        // the payload is clamped at EOF, as the tool's slice is
+        assertArrayEquals(latin("xy"), parts[1].payload)
+    }
 }
