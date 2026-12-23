@@ -273,16 +273,17 @@ jobs:
           emit "RM-718 stub entry path 1, ARM disassembly (image+0x340..0x440)" work/slice-s1.txt
           sed -n '/^ *440:/,/^ *540:/p' work/disasm-arm.txt > work/slice-s2.txt
           emit "RM-718 stub entry path 2, ARM disassembly (image+0x440..0x540)" work/slice-s2.txt
-          sed -n '/^ *1a90:/,/^ *1b10:/p' work/disasm-arm.txt > work/slice-s3.txt
-          emit "RM-718 dispatch handler 5 tail + stub stamp, ARM disassembly (image+0x1a90..0x1b10)" work/slice-s3.txt
+          sed -n '/^ *1d00:/,/^ *1e00:/p' work/disasm-arm.txt > work/slice-s3.txt
+          emit "RM-718 tag walk helper + setup B head, ARM disassembly (image+0x1d00..0x1e00)" work/slice-s3.txt
           sed -n '/^ *25a0:/,/^ *26a0:/p' work/disasm-arm.txt > work/slice-s4.txt
           emit "RM-718 dc4 T[8] tail + cache dispatcher, ARM disassembly (image+0x25a0..0x26a0)" work/slice-s4.txt
           sed -n '/^ *dc0:/,/^ *e80:/p' work/disasm-arm.txt > work/slice-s5.txt
           emit "RM-718 dc4 mechanism + helper, ARM disassembly (image+0xdc0..0xe80)" work/slice-s5.txt
           sed -n '/^ *ae0:/,/^ *bc0:/p' work/disasm-arm.txt > work/slice-s6.txt
-          emit "RM-718 dc4 T[12]/T[10]/T[11] helpers, ARM disassembly (image+0xae0..0xbc0)" work/slice-s6.txt
-          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x19e0 --stop-address=0x1a90 work/slice.bin > work/slice-a.txt 2>>firmware.log
-          emit "RM-718 dc4 T[9] dispatch + handlers 0-4, ARM disassembly (image+0x19e0..0x1a90)" work/slice-a.txt
+          grep -B4 -A1 'bl.*0xdc4' work/disasm-arm.txt | head -n 62 > work/dc4sites.txt
+          emit "RM-718 all dc4 call sites (grep -B4 -A1, first 62 lines)" work/dc4sites.txt
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x1230 --stop-address=0x1310 work/slice.bin > work/slice-a.txt 2>>firmware.log
+          emit "RM-718 dc4(9) trampoline + PT install, ARM disassembly (image+0x1230..0x1310)" work/slice-a.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):
