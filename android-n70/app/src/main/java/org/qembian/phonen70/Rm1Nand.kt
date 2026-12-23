@@ -58,7 +58,7 @@ object Rm1Nand {
     private val eccBase = IntArray(256) { b -> ecc(byteArrayOf(b.toByte())) and 0x00070007 }
     private val eccOdd = IntArray(256) { b -> Integer.bitCount(b) and 1 }
     private val eccIdxMask = IntArray(PAGE) { i ->
-        (i shl 3) or (((~i) and 0x1FF) shl 19)
+        (i shl 3) or ((i.inv() and 0x1FF) shl 19)
     }
 
     /** ecc() of one 512-byte page (the vectorised form, ecc_pages in the tool). */
@@ -120,7 +120,7 @@ object Rm1Nand {
         while (p + 2 <= endI) {
             val sz = u16le(img, p)
             if (sz < 0x1E || p + sz > endI) {
-                p = (p + 4) and 0xFFFFFFFC.inv()
+                p = (p + 4) and -4
                 continue
             }
             val size = u32le(img, p + 0x14)
