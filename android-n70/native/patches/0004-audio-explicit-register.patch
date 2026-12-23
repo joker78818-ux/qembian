@@ -1,11 +1,10 @@
 --- a/audio/audio-be.c
 +++ b/audio/audio-be.c
-@@ -271,4 +271,12 @@
+@@ -271,4 +271,11 @@
      },
  };
  
 -DEFINE_TYPES(audio_types)
-+
 +/* qembian Android build only (the native patches/0004 patch of the
 +   Android apps): the DEFINE_TYPES registration constructor does not fire
 +   in libqemu-ngage.so's link, so ngage_android.c registers the audio-backend
@@ -16,12 +15,43 @@
 +}
 --- a/audio/audio-mixeng-be.c
 +++ b/audio/audio-mixeng-be.c
-@@ -1779,4 +1779,12 @@
+@@ -1356,6 +1356,7 @@
+ static bool audio_mixeng_backend_realize(AudioBackend *abe,
+                                          Audiodev *dev, Error **errp)
+ {
++    fprintf(stderr, "qembian: mixeng realize enter\n");
+     AudioMixengBackend *be = AUDIO_MIXENG_BACKEND(abe);
+     AudioMixengBackendClass *k = AUDIO_MIXENG_BACKEND_GET_CLASS(be);
+ 
+@@ -1428,6 +1429,7 @@
+ 
+ static void audio_mixeng_backend_class_init(ObjectClass *klass, const void *data)
+ {
++    fprintf(stderr, "qembian: mixeng class_init\n");
+     AudioBackendClass *be = AUDIO_BACKEND_CLASS(klass);
+ 
+     be->realize = audio_mixeng_backend_realize;
+@@ -1451,6 +1453,7 @@
+ 
+ static void audio_mixeng_backend_init(Object *obj)
+ {
++    fprintf(stderr, "qembian: mixeng init enter\n");
+     AudioMixengBackend *s = AUDIO_MIXENG_BACKEND(obj);
+ 
+     QLIST_INIT(&s->hw_head_out);
+@@ -1463,6 +1466,7 @@
+     assert(s->vmse != NULL);
+ 
+     vmstate_register_any(NULL, &vmstate_audio, s);
++    fprintf(stderr, "qembian: mixeng init exit\n");
+ }
+ 
+ static void audio_mixeng_backend_finalize(Object *obj)
+@@ -1779,4 +1783,11 @@
      },
  };
  
 -DEFINE_TYPES(audio_types)
-+
 +/* qembian Android build only (the native patches/0004 patch of the
 +   Android apps): the DEFINE_TYPES registration constructor does not fire
 +   in libqemu-ngage.so's link, so ngage_android.c registers the audio-mixeng-backend
