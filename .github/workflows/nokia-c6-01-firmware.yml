@@ -283,8 +283,8 @@ jobs:
           grep -B4 -A1 'bl.*0xdc4' work/disasm-arm.txt | tail -n 48 > work/dc4sites.txt
           grep -B4 -A1 'bl.*0x167c' work/disasm-arm.txt | head -n 14 >> work/dc4sites.txt
           emit "RM-718 all dc4 call sites (grep -B4 -A1, last 62 lines)" work/dc4sites.txt
-          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0xbd8 --stop-address=0xd48 work/slice.bin > work/slice-a.txt 2>>firmware.log
-          emit "RM-718 dc4 T[13] handler + helpers, ARM disassembly (image+0xbd8..0xd48)" work/slice-a.txt
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x2780 --stop-address=0x2900 work/slice.bin > work/slice-a.txt 2>>firmware.log
+          emit "RM-718 page-0x2000 gap code/data, ARM disassembly (image+0x2780..0x2900)" work/slice-a.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):
@@ -419,6 +419,7 @@ jobs:
               ctx = collections.deque(maxlen=9)
               wild = None
               exc = []
+              p2w = []
               dc4pop = []
               stamps = 0
               boot1win = []
@@ -444,6 +445,8 @@ jobs:
                           (spcs if logger == 'nokiac6.pcsample' else pcs)[pc] += 1
                           if pc == '00000de0' and len(dc4pop) < 3000:
                               dc4pop.append(line)  # dc4 pop {r0,r1,pc}: 3rd read of each triple is the jump target
+                          if logger == 'nokiac6.page2000' and len(p2w) < 48:
+                              p2w.append(line)  # landed writes into the split page's writable gaps
                           if addr == '30003810' and pc == '00001b04' and rw == 'W':
                               stamps += 1
                               if stamps == 2:
@@ -490,6 +493,9 @@ jobs:
                       f.write('  %s\n' % ln)
                   f.write('exceptions:\n')
                   for ln in exc:
+                      f.write('  %s\n' % ln)
+                  f.write('page2000 writes:\n')
+                  for ln in p2w:
                       f.write('  %s\n' % ln)
                   tg = dc4pop[2::3]
                   f.write('dc4 targets: %d total\n' % len(tg))
@@ -544,7 +550,8 @@ jobs:
                       awk '/^first distinct accesses:/{f=1;next} /^first wild/{f=0} f' work/boot-summary.txt | head -n 32;
                       awk '/^first wild access:/{f=1;next} /^last distinct/{f=0} f' work/boot-summary.txt | head -n 10;
                       awk '/^last distinct accesses:/{f=1;next} /^boot1 tail/{f=0} f' work/boot-summary.txt | head -n 16;
-                      awk '/^exceptions:/{f=1;next} /^dc4 targets:/{f=0} f' work/boot-summary.txt | head -n 8;
+                      awk '/^exceptions:/{f=1;next} /^page2000 writes:/{f=0} f' work/boot-summary.txt | head -n 8;
+                      awk '/^page2000 writes:/{f=1;next} /^dc4 targets:/{f=0} f' work/boot-summary.txt | head -n 24;
                       awk '/^dc4 targets:/{f=1;next} /^top PCs/{f=0} f' work/boot-summary.txt | head -n 8;
                       awk '/^top PCs \(unmodelled\):/{f=1;next} /^top PCs \(sampler\):/{f=0} f' work/boot-summary.txt | head -n 5;
                       awk '/^top PCs \(sampler\):/{f=1;next} /^last lines:/{f=0} f' work/boot-summary.txt | head -n 5; } \
