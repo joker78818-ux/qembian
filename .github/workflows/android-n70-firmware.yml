@@ -11,9 +11,10 @@
 #
 # No firmware is committed to the repository: it is fetched at run time, transformed by the
 # same pipeline the desktop prepare uses (tools/fiasco.py, eka1/tools/xzip_core.py,
-# eka1/tools/rm1_nand.py), and published only as a short-lived workflow artifact (30 days;
-# the weekly schedule re-makes it). Run manually (workflow_dispatch, optionally forcing a
-# fresh download past the cache) or let the schedule refresh it.
+# eka1/tools/rm1_nand.py — the last imports numpy, installed in the bundle job), and
+# published only as a short-lived workflow artifact (30 days; the weekly schedule
+# re-makes it). Run manually (workflow_dispatch, optionally forcing a fresh download past
+# the cache) or let the schedule refresh it.
 #
 # Why Drive: no hash-pinnable copy of the V5.1003.3 set was found on the Internet Archive
 # (the Nokia_BB5_firmwares item locks its files; the N0000 shard carries only the older
@@ -21,13 +22,21 @@
 # the same named zip the desktop bring-up used; the pins below make any substitution
 # fail loudly instead of publishing a wrong bundle.
 #
+# The split into fetch-zip + bundle jobs exists for the cache: actions/cache only saves
+# when a job succeeds, so a single-job workflow would throw away a verified download
+# whenever a later step failed (observed: run 51376110411 downloaded and verified fine,
+# then died on the then-missing numpy install, and the next run had to face Drive again).
+# fetch-zip's whole job is "the zip is here and verified", so its success saves the cache
+# no matter what the bundle job does afterwards.
+#
 # Known failure mode: Google caps anonymous downloads of popular files ("Too many users
-# have viewed or downloaded this file recently") — observed on the first test dispatch,
-# run 51372851297. That is transient (Google clears it within hours, up to ~24 h) and not
-# a workflow defect: the run fails loudly with the gdown message in the annotation and
-# the logs artifact, and simply re-dispatching later (or the weekly schedule) succeeds.
-# Once one run downloads and verifies the zip, the cache keeps it, so later runs never
-# touch Drive again.
+# have viewed or downloaded this file recently") — observed on the first test dispatches
+# (runs 51371221468, 51372851297, 51378500319; run 51376110411 in between downloaded and
+# verified cleanly, so the quota flakes run to run). That is transient (Google clears it
+# within hours, up to ~24 h) and not a workflow defect: the run fails loudly with the
+# gdown message in the annotation and the logs artifact, and simply re-dispatching later
+# (or the weekly schedule) succeeds. Once one run verifies the zip, the cache keeps it,
+# so later runs never touch Drive again.
 
 name: Android N70 firmware bundle
 
@@ -61,10 +70,10 @@ env:
   VARIANT_SHA256: "e6893e9f19fd1a93e0b36136fa89d61c174233bb29328fe1f6cd15051337e190"
 
 jobs:
-  bundle:
-    name: Firmware bundle (N70 RM-84 V5.1003.3)
+  fetch-zip:
+    name: Fetch and verify the firmware zip
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -78,7 +87,8 @@ jobs:
 
       # gdown does the Drive confirm-token dance for the 225 MB file. The download
       # lands in dl-tmp/ and is promoted only after its SHA-256 verifies, so a bad
-      # mirror response can never poison the cache under the zip's real name.
+      # mirror response can never poison the cache under the zip's real name. This
+      # job succeeding is what saves the cache (see the header note).
       - name: Download and verify the firmware zip
         run: |
           set +e
@@ -92,7 +102,7 @@ jobs:
           else
             rm -f "$ZIP"
             sudo python3 -m pip install --quiet --break-system-packages 'gdown>=5' >> firmware.log 2>&1
-            for attempt in 1 2 3; do
+            for attempt in 1 2 3 4; do
               rm -f "dl-tmp/$FW_ZIP_NAME"
               gdown "https://drive.google.com/file/d/$FW_DRIVE_ID/view" -O "dl-tmp/$FW_ZIP_NAME" >> firmware.log 2>&1
               if echo "$FW_ZIP_SHA256  dl-tmp/$FW_ZIP_NAME" | sha256sum -c --quiet - >> firmware.log 2>&1; then
@@ -102,7 +112,7 @@ jobs:
                 break
               fi
               echo "attempt $attempt: download failed verification" >> firmware.log
-              sleep 60
+              sleep 90
             done
             if [ $ok -ne 0 ]; then
               echo "hint: if gdown reported 'Too many users have viewed or downloaded this file recently', that is Google's anonymous-download quota on this popular file; it clears within hours. Re-run the workflow later (the weekly schedule retries too); once one run succeeds the verified zip is cached and later runs skip Drive." >> firmware.log
@@ -115,6 +125,31 @@ jobs:
             echo "::error title=Firmware download failed verification::$tailmsg"
           fi
           exit $ok
+
+      - name: Upload fetch logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-n70-firmware-logs-fetch
+          path: firmware.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  bundle:
+    name: Firmware bundle (N70 RM-84 V5.1003.3)
+    needs: fetch-zip
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the firmware zip
+        uses: actions/cache@v4
+        with:
+          path: downloads-firmware
+          key: nokian70-rm84-${{ env.FW_ZIP_SHA256 }}
+          restore-keys: |
+            nokian70-rm84-
 
       - name: Unpack and verify the .C0/.V05 pair
         run: |
