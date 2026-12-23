@@ -275,3 +275,11 @@ static const TypeInfo audio_types[] = {
 
 DEFINE_TYPES(audio_types)
 module_obj(TYPE_AUDIO_AAUDIO);
+
+/* referenced from ngage_android.c: keeps this object (and the QOM type
+   registration above) linked into libqemu-ngage.so — nothing else in the
+   build references it, so a plain static link would drop the whole file */
+const char *qembian_aaudio_type_name(void)
+{
+    return TYPE_AUDIO_AAUDIO;
+}
