@@ -30,13 +30,15 @@
 # no matter what the bundle job does afterwards.
 #
 # Known failure mode: Google caps anonymous downloads of popular files ("Too many users
-# have viewed or downloaded this file recently") — observed on the first test dispatches
-# (runs 51371221468, 51372851297, 51378500319; run 51376110411 in between downloaded and
-# verified cleanly, so the quota flakes run to run). That is transient (Google clears it
-# within hours, up to ~24 h) and not a workflow defect: the run fails loudly with the
-# gdown message in the annotation and the logs artifact, and simply re-dispatching later
-# (or the weekly schedule) succeeds. Once one run verifies the zip, the cache keeps it,
-# so later runs never touch Drive again.
+# have viewed or downloaded this file recently") — the test dispatches flaked on it
+# (quota failures: runs 51372851297, 51378500319, 51381770856, 51383186270; run
+# 51376110411 in between downloaded and verified cleanly, so the quota seems to open and
+# close run to run). That is transient (Google clears it within hours, up to ~24 h) and
+# not a workflow defect: the run fails loudly with the gdown message in the annotation
+# and the logs artifact, and simply re-dispatching later (or the weekly schedule)
+# succeeds. To catch a brief opening, the fetch job retries 6 times, 3 minutes apart.
+# Once one run verifies the zip, the cache keeps it, so later runs never touch Drive
+# again.
 
 name: Android N70 firmware bundle
 
@@ -73,7 +75,7 @@ jobs:
   fetch-zip:
     name: Fetch and verify the firmware zip
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -102,7 +104,7 @@ jobs:
           else
             rm -f "$ZIP"
             sudo python3 -m pip install --quiet --break-system-packages 'gdown>=5' >> firmware.log 2>&1
-            for attempt in 1 2 3 4; do
+            for attempt in 1 2 3 4 5 6; do
               rm -f "dl-tmp/$FW_ZIP_NAME"
               gdown "https://drive.google.com/file/d/$FW_DRIVE_ID/view" -O "dl-tmp/$FW_ZIP_NAME" >> firmware.log 2>&1
               if echo "$FW_ZIP_SHA256  dl-tmp/$FW_ZIP_NAME" | sha256sum -c --quiet - >> firmware.log 2>&1; then
@@ -112,7 +114,7 @@ jobs:
                 break
               fi
               echo "attempt $attempt: download failed verification" >> firmware.log
-              sleep 90
+              sleep 180
             done
             if [ $ok -ne 0 ]; then
               echo "hint: if gdown reported 'Too many users have viewed or downloaded this file recently', that is Google's anonymous-download quota on this popular file; it clears within hours. Re-run the workflow later (the weekly schedule retries too); once one run succeeds the verified zip is cached and later runs skip Drive." >> firmware.log

@@ -43,8 +43,9 @@ board's ROM patches are tuned for 5.1003.3), verifies the zip/.C0/.V05 SHA-256 p
 runs `make_bundle.py` and uploads the `nokian70-bundle` artifact weekly [I: the Drive file
 is the owner's zip — the pins make a substitution fail loudly]. Its known transient
 failure is Google's anonymous-download quota on that popular file ("Too many users have
-viewed or downloaded this file recently") — it flakes run to run, the weekly schedule
-retries, and once one run verifies the zip the download cache makes later runs Drive-free
+viewed or downloaded this file recently") — it flakes run to run (the fetch job retries
+6×3 min apart to catch a brief opening, and the weekly schedule retries), and once one
+run verifies the zip the download cache makes later runs Drive-free
 (the workflow's separate fetch job exists so a verified download is cached even if the
 bundle step later fails). The download and all three SHA-256 pins verified in CI on
 run 51376110411 [V 2026-12-21; that run then exposed the runner's missing numpy for
