@@ -280,10 +280,11 @@ jobs:
           sed -n '/^ *dc0:/,/^ *e80:/p' work/disasm-arm.txt > work/slice-s5.txt
           emit "RM-718 dc4 mechanism + helper, ARM disassembly (image+0xdc0..0xe80)" work/slice-s5.txt
           sed -n '/^ *ae0:/,/^ *bc0:/p' work/disasm-arm.txt > work/slice-s6.txt
-          grep -B4 -A1 'bl.*0xdc4' work/disasm-arm.txt | tail -n 62 > work/dc4sites.txt
+          grep -B4 -A1 'bl.*0xdc4' work/disasm-arm.txt | tail -n 48 > work/dc4sites.txt
+          grep -B4 -A1 'bl.*0x167c' work/disasm-arm.txt | head -n 14 >> work/dc4sites.txt
           emit "RM-718 all dc4 call sites (grep -B4 -A1, last 62 lines)" work/dc4sites.txt
-          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x1670 --stop-address=0x1718 work/slice.bin > work/slice-a.txt 2>>firmware.log
-          emit "RM-718 L1 builder, ARM disassembly (image+0x1670..0x1718)" work/slice-a.txt
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0xae0 --stop-address=0xbdc work/slice.bin > work/slice-a.txt 2>>firmware.log
+          emit "RM-718 dc4 T[10]/T[11] helpers, ARM disassembly (image+0xae0..0xbdc)" work/slice-a.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):
