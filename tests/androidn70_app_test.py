@@ -81,6 +81,9 @@ class Structure(unittest.TestCase):
         # this tree's key handlers take Linux key codes (nokia9500.c's rm1 key handler converts
         # back to QKeyCode), so keys go in as linux codes, like the syborg PoC's glue does
         self.assertIn('qemu_input_event_send_key_linux', jni)
+        # a native death leaves a backtrace in qemu.log (bionic keeps the fatal
+        # message itself in logcat only; the libc frames name the abort kind)
+        self.assertIn('backtrace_symbols_fd', jni)
 
     def test_no_firmware_in_the_tree(self):
         bad = {'.bin', '.img', '.130', '.qsp', '.elf', '.rom', '.c0', '.v05', '.uda'}

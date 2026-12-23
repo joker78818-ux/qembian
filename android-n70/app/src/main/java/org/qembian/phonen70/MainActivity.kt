@@ -313,7 +313,7 @@ class MainActivity : Activity() {
         when {
             !f.isFile -> "MISSING (the native side never opened the log)"
             f.length() == 0L -> "EMPTY (QEMU printed nothing before dying)"
-            else -> f.readLines().takeLast(20).joinToString("\n").takeIf { it.isNotBlank() }
+            else -> f.readLines().takeLast(48).joinToString("\n").takeIf { it.isNotBlank() }
         }
     } catch (t: Throwable) {
         null

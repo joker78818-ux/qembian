@@ -26,6 +26,7 @@
 #include <signal.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <execinfo.h>
 
 #define TAG "qembian9210"
 
@@ -88,6 +89,21 @@ static void log_signal_handler(int sig, siginfo_t *info, void *uctx)
             msg[i++] = *p4++;
         }
         (void)!write(qemu_log_fd, msg, i);
+        /* the abort kind: bionic sends assert/fortify/stack-check messages to logcat
+           only, never to stderr, so qemu.log would otherwise stay silent — a
+           backtrace names the libc/glib frames (__fortify_fail, __assert2,
+           __stack_chk_fail, ...) even though QEMU's own frames are offsets */
+        void *frames[24];
+        int nfr = backtrace(frames, 24);
+        const char *bt = "\n=== backtrace ===\n";
+        size_t btn = 0;
+        while (bt[btn]) {
+            btn++;
+        }
+        (void)!write(qemu_log_fd, bt, btn);
+        if (nfr > 0) {
+            backtrace_symbols_fd(frames, nfr, qemu_log_fd);
+        }
     }
     signal(sig, SIG_DFL);
     raise(sig);
