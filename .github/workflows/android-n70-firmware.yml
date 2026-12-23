@@ -20,6 +20,14 @@
 # 5.0737.3.0.1 core, whose ROM the board's patches are not tuned for). The Drive file is
 # the same named zip the desktop bring-up used; the pins below make any substitution
 # fail loudly instead of publishing a wrong bundle.
+#
+# Known failure mode: Google caps anonymous downloads of popular files ("Too many users
+# have viewed or downloaded this file recently") — observed on the first test dispatch,
+# run 51372851297. That is transient (Google clears it within hours, up to ~24 h) and not
+# a workflow defect: the run fails loudly with the gdown message in the annotation and
+# the logs artifact, and simply re-dispatching later (or the weekly schedule) succeeds.
+# Once one run downloads and verifies the zip, the cache keeps it, so later runs never
+# touch Drive again.
 
 name: Android N70 firmware bundle
 
@@ -94,8 +102,11 @@ jobs:
                 break
               fi
               echo "attempt $attempt: download failed verification" >> firmware.log
-              sleep 20
+              sleep 60
             done
+            if [ $ok -ne 0 ]; then
+              echo "hint: if gdown reported 'Too many users have viewed or downloaded this file recently', that is Google's anonymous-download quota on this popular file; it clears within hours. Re-run the workflow later (the weekly schedule retries too); once one run succeeds the verified zip is cached and later runs skip Drive." >> firmware.log
+            fi
           fi
           ls -lh downloads-firmware >> firmware.log 2>&1
           tail -n 60 firmware.log

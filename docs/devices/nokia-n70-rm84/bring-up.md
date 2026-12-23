@@ -41,7 +41,11 @@ Drive mirror (file id pinned there — no hash-pinnable copy exists on the Inter
 the BB5 item locks its files, and the N0000 shard's 5.0737 core is not a substitute, the
 board's ROM patches are tuned for 5.1003.3), verifies the zip/.C0/.V05 SHA-256 pins above,
 runs `make_bundle.py` and uploads the `nokian70-bundle` artifact weekly [I: the Drive file
-is the owner's zip — the pins make a substitution fail loudly]. `tests/androidn70_app_test.py`
+is the owner's zip — the pins make a substitution fail loudly]. Its known transient
+failure is Google's anonymous-download quota on that popular file ("Too many users have
+viewed or downloaded this file recently", first test dispatch run 51372851297) — it
+clears within hours, the weekly schedule retries, and once one run verifies the zip the
+download cache makes later runs Drive-free. `tests/androidn70_app_test.py`
 pins the app's wiring (and the workflow's pins) the same way the 9210's test does.
 
 Prepare the images once (all git-ignored):
