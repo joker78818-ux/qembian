@@ -33,9 +33,10 @@
 int backtrace(void **buffer, int size) __attribute__((weak));
 void backtrace_symbols_fd(void *const *buffer, int size, int fd) __attribute__((weak));
 
-/* aaudioaudio.c's backend type name, referenced from JNI start below so the
-   linker keeps that object (and its QOM registration) in this library */
-const char *qembian_aaudio_type_name(void);
+/* aaudioaudio.c: registers the audio-aaudio QOM type before qemu_init
+   (the DEFINE_TYPES constructor in that file does not survive this build's
+   link — see aaudioaudio.c) */
+void qembian_aaudio_register(void);
 
 #define TAG "qembian9210"
 
@@ -222,8 +223,8 @@ JNIEXPORT void JNICALL Java_org_qembian_phone9210_Native_start(JNIEnv *env, jcla
         return;
     }
     started = true;
-    __android_log_write(ANDROID_LOG_INFO, TAG, qembian_aaudio_type_name());
-    log_redirect();
+    log_redirect();   /* first, so the registration line lands in qemu.log */
+    qembian_aaudio_register();
     q_argc = (*env)->GetArrayLength(env, args) + 1;
     q_argv = g_new0(char *, q_argc + 1);
     q_argv[0] = g_strdup("qemu-system-arm");
