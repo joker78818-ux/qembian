@@ -6,9 +6,9 @@
  
 -DEFINE_TYPES(audio_types)
 +
-+/* qembian Android build only (android-*/native/patches/0004): the
-+   DEFINE_TYPES registration constructor does not fire in
-+   libqemu-ngage.so's link, so ngage_android.c registers the audio-backend
++/* qembian Android build only (the native patches/0004 patch of the
++   Android apps): the DEFINE_TYPES registration constructor does not fire
++   in libqemu-ngage.so's link, so ngage_android.c registers the audio-backend
 +   type explicitly at QOM init instead */
 +void qembian_audio_backend_register(void)
 +{
@@ -22,9 +22,9 @@
  
 -DEFINE_TYPES(audio_types)
 +
-+/* qembian Android build only (android-*/native/patches/0004): the
-+   DEFINE_TYPES registration constructor does not fire in
-+   libqemu-ngage.so's link, so ngage_android.c registers the audio-mixeng-backend
++/* qembian Android build only (the native patches/0004 patch of the
++   Android apps): the DEFINE_TYPES registration constructor does not fire
++   in libqemu-ngage.so's link, so ngage_android.c registers the audio-mixeng-backend
 +   type explicitly at QOM init instead */
 +void qembian_audio_mixeng_backend_register(void)
 +{
