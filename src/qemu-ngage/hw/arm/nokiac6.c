@@ -215,7 +215,10 @@ static void nokiac6_init(MachineState *machine)
      * persist in the copy being executed and boot diverges before the vector stamp into a
      * Thumb slide at 0xEB010000 [V run 51152985686]. So overlay RAM over VA 0x1000..0x4000
      * (the context span sl..sl+0x2000), initialized from the image bytes there, above the
-     * ROM: header/vector writes stay dropped, context writes persist.
+     * ROM: header/vector writes stay dropped, context writes persist. (Later superseded:
+     * with sl properly mirror-based, context writes never land in this span, and its
+     * writability let the builder's L2 memset at VA 0x2000 zero the dc4 table — the
+     * overlay is read-only now, see the ctx creation below.)
      */
     MemoryRegion *flash = g_new(MemoryRegion, 1);
     memory_region_init_rom(flash, NULL, "nokiac6.flash", len, &error_fatal);
@@ -223,8 +226,20 @@ static void nokiac6_init(MachineState *machine)
     memory_region_set_readonly(flash, true);
     memory_region_add_subregion(sys, C6_FLASH_BASE, flash);
     MemoryRegion *ctx = g_new(MemoryRegion, 1);
-    memory_region_init_ram(ctx, NULL, "nokiac6.context", 0x3000, &error_fatal);
+    memory_region_init_rom(ctx, NULL, "nokiac6.context", 0x3000, &error_fatal);
     memcpy(memory_region_get_ram_ptr(ctx), rom + 0x1000, 0x3000);
+    /*
+     * Read-only like the flash: this span holds the XIP image bytes at
+     * VA 0x1000..0x4000. It was writable RAM so context writes would
+     * persist, but context accesses actually go through the mirror span
+     * (sl = 0x2fd019e4) — the only writes landing here are the builder's
+     * L2-table memset at VA 0x2000 (H3's allocator return), which zeroed
+     * the dc4 dispatch table at 0x26c4 and sent the idx10 pop to VA 0
+     * [run 51350198927]. On hardware those writes hit read-only XIP flash
+     * and are dropped. (Init-time seeds above/below use the RAM pointer
+     * directly, so they still land.)
+     */
+    memory_region_set_readonly(ctx, true);
     memory_region_add_subregion_overlap(sys, 0x1000, ctx, 1);
     /*
      * Mirror of the context span at VA 0x2fd01000..0x2fd04000: on hardware the
@@ -325,34 +340,11 @@ static void nokiac6_init(MachineState *machine)
         memory_region_add_subregion_overlap(sys, 0x2fd01000, &tr->mr, 2);
     }
     /*
-     * Traced window over the dc4 dispatch table at PA 0x26c0..0x2710
-     * (priority 2 over the overlay): dc4's entry load at image+0xdd0 reads
-     * table[idx] from here, normally silent. Boot #1 exits at the builder's
-     * dc4 idx10 pop without entering T[10] at 0xb00 (probe pc=b00=0) even
-     * though table[10]=0xb00 in the image — log the entry words actually
-     * read (and T[10]/T[11]'s table[17] reads) to see what the pop jumps
-     * to. Preloaded from the ROM like the mirror tracer; the window holds
-     * only data (no fetches), and our overlay patches (T[3] at 0x204c,
-     * template at 0x2e00) are outside it.
+     * (A traced window over the dc4 table at PA 0x26c0..0x2710 briefly
+     * lived here to log entry loads at image+0xdd0; it exposed the
+     * table-zeroing memset above and was removed — with the overlay
+     * read-only, entry loads read the ROM values silently again.)
      */
-    {
-        C6Unknown *dt = g_new0(C6Unknown, 1);
-        hwaddr a;
-
-        dt->base = 0x26c0;
-        dt->name = "nokiac6.dtable";
-        dt->mem = g_hash_table_new(g_direct_hash, g_direct_equal);
-        dt->seen = g_hash_table_new(g_direct_hash, g_direct_equal);
-        for (a = 0x26c0; a < 0x2710; a += 4) {
-            uint32_t w;
-
-            memcpy(&w, rom + a, 4);
-            g_hash_table_insert(dt->mem, GUINT_TO_POINTER((guint)(a - 0x26c0)),
-                                GUINT_TO_POINTER(w));
-        }
-        memory_region_init_io(&dt->mr, NULL, &c6_unknown_ops, dt, "nokiac6.dtable", 0x50);
-        memory_region_add_subregion_overlap(sys, 0x26c0, &dt->mr, 2);
-    }
     /*
      * Relocated code/context window at VA 0xF0000000: the relocator (0x1718)
      * copies the image+context here, fixes up pointers (walker at 0x1a94),
