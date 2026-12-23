@@ -264,6 +264,11 @@ class FirmwareWorkflow(unittest.TestCase):
         self.assertIn('android-n70/tools/make_bundle.py', text)
         self.assertIn('numpy', text)   # rm1_nand.py imports it; the bare runner lacks it
         self.assertIn('name: nokian70-bundle', text)
+        # The fetch-zip job owns the download so its success alone saves the cache
+        # (actions/cache saves only on job success; a late bundle failure must not
+        # throw away a verified download — run 51376110411 did exactly that).
+        self.assertIn('fetch-zip:', text)
+        self.assertIn('needs: fetch-zip', text)
         self.assertIn('nokian70-bundle.zip', text)
 
 
