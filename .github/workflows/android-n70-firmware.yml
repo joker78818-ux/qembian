@@ -86,7 +86,7 @@ jobs:
             sudo python3 -m pip install --quiet --break-system-packages 'gdown>=5' >> firmware.log 2>&1
             for attempt in 1 2 3; do
               rm -f "dl-tmp/$FW_ZIP_NAME"
-              gdown --id "$FW_DRIVE_ID" -O "dl-tmp/$FW_ZIP_NAME" >> firmware.log 2>&1
+              gdown "https://drive.google.com/file/d/$FW_DRIVE_ID/view" -O "dl-tmp/$FW_ZIP_NAME" >> firmware.log 2>&1
               if echo "$FW_ZIP_SHA256  dl-tmp/$FW_ZIP_NAME" | sha256sum -c --quiet - >> firmware.log 2>&1; then
                 cp "dl-tmp/$FW_ZIP_NAME" "$ZIP"
                 echo "download verified on attempt $attempt" >> firmware.log
