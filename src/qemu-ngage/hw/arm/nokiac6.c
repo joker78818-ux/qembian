@@ -359,6 +359,20 @@ static void nokiac6_init(MachineState *machine)
     memcpy(memory_region_get_ram_ptr(reloc), rom, 0x10000);
     memory_region_add_subregion_overlap(sys, 0xF0000000, reloc, 1);
     /*
+     * Low-VA allocation RAM at VA 0x4000..0x20000 (priority 2 over the
+     * flash): the dc4(9) dispatch allocator (0x18e8) hands out low VAs —
+     * the builder's L1 at 0x4000 (0x4000 bytes), PT pages after it. On
+     * hardware those VAs are RAM (the XIP image lives at a different VA);
+     * in this model PA 0x4000+ is the read-only flash, so the L1 memset
+     * and descriptor stores were dropped and the occupied-slot check at
+     * image+0x1598 misfired on ROM words [run 51352588950]. The L2
+     * allocation at 0x2000 stays in the read-only overlay span (its
+     * memset writes drop, preserving the dc4 table — see the ctx note).
+     */
+    MemoryRegion *lowram = g_new(MemoryRegion, 1);
+    memory_region_init_ram(lowram, NULL, "nokiac6.lowram", 0x1c000, &error_fatal);
+    memory_region_add_subregion_overlap(sys, 0x4000, lowram, 2);
+    /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at
      * image+0x1b0c walks a tagged linked list at VA 0xEB000778 (walk at 0x1dbc; head is the
      * stamped image word 2) with the MMU still off, so VA = PA here. On the phone the
