@@ -26,6 +26,20 @@ Keys (the 6630's): digits, F7 or keypad * = *, F8 = #, arrows = joystick, Enter 
 F4/Esc end, **F5 Menu**, Backspace C, F6 edit, F9 0xAA, F10 0xE3 and F11 0xBA (the N70's two extra matrix keys [I which]).
 Evidence: build/evidence/rm84-home-city.png, rm84-home-screen.png, rm84-menu-grid.png, rm84-menu-imaging.png.
 
+## Android app (android-n70)
+
+`android-n70/` (org.qembian.phonen70) runs this board on an Android phone, mirroring
+android-9210: the same `libqemu-ngage.so` build (same board overlay) with `-M nokian70` args
+from a bundle made by `android-n70/tools/make_bundle.py` (the prepare steps below, automated:
+FIASCO split → xzip inflate → `rm1_nand.py` NAND, plus `isi-replies-rm84.txt`), the screen over
+QMP screendump polling, and the RM84 keypad drawn under it. The bundle's `rom/nand.img` is the
+pristine NAND below; the board seeds the kept `n70.flash` from it on first start, so no
+`--flash-from` seed is needed (one can still be passed). Tutorial, firmware hashes and limits:
+[android-n70/README.md](../../../android-n70/README.md). There is no CI firmware shortcut for
+the N70 yet [doubt: no openly downloadable, hash-pinnable copy of the V 5.1003.3 set was
+found — the archive.org BB5 item locks its files]; `tests/androidn70_app_test.py` pins the
+app's wiring the same way the 9210's test does.
+
 Prepare the images once (all git-ignored):
 
     python3 -I tools/fiasco.py eka1/rm84_rom/RM84_51003301.C0 --out eka1/rm84/fiasco/core
