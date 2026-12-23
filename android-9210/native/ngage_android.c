@@ -26,7 +26,12 @@
 #include <signal.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <execinfo.h>
+
+/* <execinfo.h>'s declarations don't reach this build (API-level guards); both
+   functions are in bionic's libc since API 26, declared weak so an absent
+   symbol degrades to no backtrace instead of a link error */
+int backtrace(void **buffer, int size) __attribute__((weak));
+void backtrace_symbols_fd(void *const *buffer, int size, int fd) __attribute__((weak));
 
 #define TAG "qembian9210"
 
@@ -93,16 +98,18 @@ static void log_signal_handler(int sig, siginfo_t *info, void *uctx)
            only, never to stderr, so qemu.log would otherwise stay silent — a
            backtrace names the libc/glib frames (__fortify_fail, __assert2,
            __stack_chk_fail, ...) even though QEMU's own frames are offsets */
-        void *frames[24];
-        int nfr = backtrace(frames, 24);
-        const char *bt = "\n=== backtrace ===\n";
-        size_t btn = 0;
-        while (bt[btn]) {
-            btn++;
-        }
-        (void)!write(qemu_log_fd, bt, btn);
-        if (nfr > 0) {
-            backtrace_symbols_fd(frames, nfr, qemu_log_fd);
+        if (backtrace && backtrace_symbols_fd) {
+            void *frames[24];
+            int nfr = backtrace(frames, 24);
+            const char *bt = "\n=== backtrace ===\n";
+            size_t btn = 0;
+            while (bt[btn]) {
+                btn++;
+            }
+            (void)!write(qemu_log_fd, bt, btn);
+            if (nfr > 0) {
+                backtrace_symbols_fd(frames, nfr, qemu_log_fd);
+            }
         }
     }
     signal(sig, SIG_DFL);
