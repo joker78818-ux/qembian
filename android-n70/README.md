@@ -63,7 +63,11 @@ Drive: no hash-pinnable copy of the V5.1003.3 set was found on the Internet Arch
 `Nokia_BB5_firmwares` item locks its files, and the `N0000` shard carries only the older
 5.0737.3.0.1 core, whose ROM the board's patches are not tuned for. The workflow's SHA-256
 pins make a substituted mirror fail loudly.) Steps 3–5 below remain the manual path and
-explain what the workflow does for you.
+explain what the workflow does for you. One transient failure mode:
+Google caps anonymous downloads of popular Drive files ("Too many users have viewed or
+downloaded this file recently") — if a run dies at the download step with that message,
+just re-run the workflow a few hours later (the weekly schedule retries on its own); once
+one run succeeds, the verified zip is cached and later runs don't touch Drive.
 
 ### 3. Make the bundle
 
