@@ -17,6 +17,7 @@
 #include "system/replay.h"
 #include "ui/input.h"
 #include "qom/object.h"
+#include "qemu/module.h"
 #include "qapi/util.h"
 #include "qapi/qapi-types-ui.h"
 #include <jni.h>
@@ -33,10 +34,25 @@
 int backtrace(void **buffer, int size) __attribute__((weak));
 void backtrace_symbols_fd(void *const *buffer, int size, int fd) __attribute__((weak));
 
-/* aaudioaudio.c: registers the audio-aaudio QOM type before qemu_init
-   (the DEFINE_TYPES constructor in that file does not survive this build's
-   link — see aaudioaudio.c) */
+/* Explicit audio-backend type registration (patches/0004 +
+   aaudioaudio.c): the backends' DEFINE_TYPES constructors do not fire in
+   this build's link, so the chain audio-backend -> audio-mixeng-backend
+   -> audio-aaudio is registered at QOM init by the entry below. Timing
+   matters: the entry must run inside qemu_init_subsystems'
+   module_call_init(MODULE_INIT_QOM) — registering any earlier (e.g. from
+   JNI start) aborts in target_info_qom_set_target, which walks the type
+   table before then and would find the parent types missing. */
+void qembian_audio_backend_register(void);
+void qembian_audio_mixeng_backend_register(void);
 void qembian_aaudio_register(void);
+
+static void qembian_audio_qom_init(void)
+{
+    qembian_audio_backend_register();
+    qembian_audio_mixeng_backend_register();
+    qembian_aaudio_register();
+}
+module_init(qembian_audio_qom_init, MODULE_INIT_QOM);
 
 #define TAG "qembiann70"
 
@@ -223,8 +239,7 @@ JNIEXPORT void JNICALL Java_org_qembian_phonen70_Native_start(JNIEnv *env, jclas
         return;
     }
     started = true;
-    log_redirect();   /* first, so the registration line lands in qemu.log */
-    qembian_aaudio_register();
+    log_redirect();
     q_argc = (*env)->GetArrayLength(env, args) + 1;
     q_argv = g_new0(char *, q_argc + 1);
     q_argv[0] = g_strdup("qemu-system-arm");
