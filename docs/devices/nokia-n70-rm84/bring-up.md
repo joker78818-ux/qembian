@@ -36,20 +36,20 @@ QMP screendump polling, and the RM84 keypad drawn under it. The bundle's `rom/na
 pristine NAND below; the board seeds the kept `n70.flash` from it on first start, so no
 `--flash-from` seed is needed (one can still be passed). Tutorial, firmware hashes and limits:
 [android-n70/README.md](../../../android-n70/README.md). The CI shortcut is
-`.github/workflows/android-n70-firmware.yml`: it downloads the owner's zip from its Google
-Drive mirror (file id pinned there — no hash-pinnable copy exists on the Internet Archive:
-the BB5 item locks its files, and the N0000 shard's 5.0737 core is not a substitute, the
-board's ROM patches are tuned for 5.1003.3), verifies the zip/.C0/.V05 SHA-256 pins above,
-runs `make_bundle.py` and uploads the `nokian70-bundle` artifact weekly [I: the Drive file
-is the owner's zip — the pins make a substitution fail loudly]. Its known transient
-failure is Google's anonymous-download quota on that popular file ("Too many users have
-viewed or downloaded this file recently") — it flakes run to run (the fetch job retries
-6×3 min apart to catch a brief opening, and the weekly schedule retries), and once one
-run verifies the zip the download cache makes later runs Drive-free
-(the workflow's separate fetch job exists so a verified download is cached even if the
-bundle step later fails). The download and all three SHA-256 pins verified in CI on
-run 51376110411 [V 2026-12-21; that run then exposed the runner's missing numpy for
-`rm1_nand.py`, since installed in the workflow]. `tests/androidn70_app_test.py`
+`.github/workflows/android-n70-firmware.yml`: it downloads
+`RM-84_dp_v14.0_SW_5.1003.3.0.1_EURO.exe` (150.8 MB) from service-gsm.net's static
+Nokia/N70 (RM-84) directory (URL pinned there), verifies the exe/.C0/.V05 SHA-256 pins
+(the exe's pin is the ngfxe product catalog's value for this package — that catalog's
+.C0 pin for this build matches the desktop pin above, cross-validating the entry [I
+until a green CI run]), extracts the .C0/.V05 pair with 7z, runs `make_bundle.py` and
+uploads the `nokian70-bundle` artifact weekly. (It previously used firmwarefile.com's
+Google Drive mirror of the owner's zip; Drive's anonymous-download quota rejected most
+test dispatches — "Too many users have viewed or downloaded this file recently" — while
+one run (51376110411) downloaded and verified cleanly [V 2026-12-21], so the source was
+replaced. No hash-pinnable copy exists on the Internet Archive: the BB5 item locks its
+files, and the N0000 shard's 5.0737 core is not a substitute, the board's ROM patches
+are tuned for 5.1003.3.) The workflow's separate fetch job exists so a verified download
+is cached even if the bundle step later fails. `tests/androidn70_app_test.py`
 pins the app's wiring (and the workflow's pins) the same way the 9210's test does.
 
 Prepare the images once (all git-ignored):

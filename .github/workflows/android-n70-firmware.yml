@@ -1,13 +1,14 @@
 # Android N70 firmware bundle: the setup+bundling half of the android-n70 tutorial
 # (android-n70/README.md), done on the runner instead of a PC.
 #
-# Downloads the Nokia N70 (RM-84) V5.1003.3 firmware zip from its Google Drive mirror
-# (firmwarefile.com's free mirror of Nokia_N70-1_RM-84_V14.0_SW_5.1003.3.0.1.zip), verifies
-# it against the SHA-256 pins from the desktop bring-up (docs/devices/nokia-n70-rm84/
-# bring-up.md), unpacks Firmware/RM-84/ until RM84_51003301.C0/.V05 appear, runs
-# android-n70/tools/make_bundle.py, and uploads the result as the nokian70-bundle artifact
-# (a zip holding the nokian70/ bundle directory: import it in the app with "Import bundle
-# zip…", android-n70/README.md tutorial step 4).
+# Downloads the Nokia N70 (RM-84) V5.1003.3 EURO data package
+# (RM-84_dp_v14.0_SW_5.1003.3.0.1_EURO.exe) from service-gsm.net, verifies it against
+# SHA-256 pins, extracts the self-extracting archive with 7z until
+# RM84_51003301.C0/.V05 appear (their pins are the desktop bring-up's,
+# docs/devices/nokia-n70-rm84/bring-up.md), runs android-n70/tools/make_bundle.py, and
+# uploads the result as the nokian70-bundle artifact (a zip holding the nokian70/
+# bundle directory: import it in the app with "Import bundle zip…", android-n70/README.md
+# tutorial step 4).
 #
 # No firmware is committed to the repository: it is fetched at run time, transformed by the
 # same pipeline the desktop prepare uses (tools/fiasco.py, eka1/tools/xzip_core.py,
@@ -16,29 +17,31 @@
 # re-makes it). Run manually (workflow_dispatch, optionally forcing a fresh download past
 # the cache) or let the schedule refresh it.
 #
-# Why Drive: no hash-pinnable copy of the V5.1003.3 set was found on the Internet Archive
-# (the Nokia_BB5_firmwares item locks its files; the N0000 shard carries only the older
-# 5.0737.3.0.1 core, whose ROM the board's patches are not tuned for). The Drive file is
-# the same named zip the desktop bring-up used; the pins below make any substitution
-# fail loudly instead of publishing a wrong bundle.
+# Why service-gsm.net: the workflow first used firmwarefile.com's Google Drive mirror of
+# the owner's zip; Drive's anonymous-download quota ("Too many users have viewed or
+# downloaded this file recently") rejected most test dispatches (seven runs, one clean
+# download — run 51376110411, which verified the zip/.C0/.V05 pins [V 2026-12-21]), so
+# the source was replaced with this long-running static GSM download server (plain
+# directory listings, no quota, no tokens). Still no hash-pinnable copy on the Internet
+# Archive (the Nokia_BB5_firmwares item locks its files; the N0000 shard carries only the
+# older 5.0737.3.0.1 core, whose ROM the board's patches are not tuned for). The exe's
+# SHA-256 pin is the ngfxe product catalog's value for this package (defteame/ngfxe,
+# bb5/n70-rm84 builds.yaml) — whose .C0 pin for this build matches the desktop bring-up's
+# b74582bd…, cross-validating the catalog entry [I until the first green CI run] — and
+# the unchanged .C0/.V05 pins guard the extracted contents regardless, so a substituted
+# file fails loudly instead of publishing a wrong bundle.
 #
 # The split into fetch-zip + bundle jobs exists for the cache: actions/cache only saves
 # when a job succeeds, so a single-job workflow would throw away a verified download
-# whenever a later step failed (observed: run 51376110411 downloaded and verified fine,
-# then died on the then-missing numpy install, and the next run had to face Drive again).
-# fetch-zip's whole job is "the zip is here and verified", so its success saves the cache
-# no matter what the bundle job does afterwards.
+# whenever a later step failed (observed in run 51376110411). fetch-zip's whole job is
+# "the package is here and verified", so its success saves the cache no matter what the
+# bundle job does afterwards.
 #
-# Known failure mode: Google caps anonymous downloads of popular files ("Too many users
-# have viewed or downloaded this file recently") — the test dispatches flaked on it
-# (quota failures: runs 51372851297, 51378500319, 51381770856, 51383186270; run
-# 51376110411 in between downloaded and verified cleanly, so the quota seems to open and
-# close run to run). That is transient (Google clears it within hours, up to ~24 h) and
-# not a workflow defect: the run fails loudly with the gdown message in the annotation
-# and the logs artifact, and simply re-dispatching later (or the weekly schedule)
-# succeeds. To catch a brief opening, the fetch job retries 6 times, 3 minutes apart.
-# Once one run verifies the zip, the cache keeps it, so later runs never touch Drive
-# again.
+# Failure mode: if the mirror stops serving the pinned exe (down, login wall, or a
+# substituted file), the fetch job fails loudly with the curl/hash errors in the
+# annotation and the logs artifact; re-dispatch later (the weekly schedule retries).
+# Once one run verifies the package, the cache keeps it, so later runs never touch the
+# mirror again.
 
 name: Android N70 firmware bundle
 
@@ -46,7 +49,7 @@ on:
   workflow_dispatch:
     inputs:
       force_download:
-        description: "Re-download the firmware zip instead of using the cached copy"
+        description: "Re-download the firmware package instead of using the cached copy"
         type: boolean
         default: false
   schedule:
@@ -62,62 +65,64 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # firmwarefile.com's free mirror (Google Drive) of the owner's archive zip; the
-  # SHA-256 pins are the bring-up inventory's values [V desktop run]: the zip, then
-  # the extracted core and variant files (checked again after unpacking).
-  FW_DRIVE_ID: "15o9LRL7Qu_Grkct6HE7lHUWT9Y5Kr38F"
-  FW_ZIP_NAME: "Nokia_N70-1_RM-84_V14.0_SW_5.1003.3.0.1.zip"
-  FW_ZIP_SHA256: "b56ef6c82bacc748d651638900c36087870da3225a3f8db425e9790ab06c1576"
+  # service-gsm.net's static Nokia/N70 (RM-84) directory: the v14.0 EURO data
+  # package. Pins: the exe's (ngfxe catalog, see header), then the extracted
+  # core and variant files (checked again after unpacking).
+  FW_URL: "https://service-gsm.net/Nokia/N70%20%28RM-84%29/RM-84_dp_v14.0_SW_5.1003.3.0.1_EURO.exe"
+  FW_EXE_NAME: "RM-84_dp_v14.0_SW_5.1003.3.0.1_EURO.exe"
+  FW_EXE_SHA256: "06b8054384fedf99529c1b2a5ff8437d3ae82410d796a6e0eb741652b44fd6c0"
   CORE_SHA256: "b74582bd8052906ae9d7b22a53b6b01a86b574fb11493da70a3099bc4776af4f"
   VARIANT_SHA256: "e6893e9f19fd1a93e0b36136fa89d61c174233bb29328fe1f6cd15051337e190"
 
 jobs:
   fetch-zip:
-    name: Fetch and verify the firmware zip
+    name: Fetch and verify the firmware package
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache the firmware zip
+      - name: Cache the firmware package
         uses: actions/cache@v4
         with:
           path: downloads-firmware
-          key: nokian70-rm84-${{ env.FW_ZIP_SHA256 }}
+          key: nokian70-rm84exe-${{ env.FW_EXE_SHA256 }}
           restore-keys: |
-            nokian70-rm84-
+            nokian70-rm84exe-
 
-      # gdown does the Drive confirm-token dance for the 225 MB file. The download
-      # lands in dl-tmp/ and is promoted only after its SHA-256 verifies, so a bad
-      # mirror response can never poison the cache under the zip's real name. This
-      # job succeeding is what saves the cache (see the header note).
-      - name: Download and verify the firmware zip
+      # Plain static-file download (no Drive confirm-token dance needed here).
+      # The download lands in dl-tmp/ and is promoted only after its SHA-256
+      # verifies, so a bad response (error page, login wall) can never poison
+      # the cache under the package's real name. This job succeeding is what
+      # saves the cache (see the header note).
+      - name: Download and verify the firmware package
         run: |
           set +e
           mkdir -p downloads-firmware dl-tmp
-          ZIP="downloads-firmware/$FW_ZIP_NAME"
-          if [ "${{ inputs.force_download }}" = "true" ]; then rm -f "$ZIP"; fi
+          EXE="downloads-firmware/$FW_EXE_NAME"
+          if [ "${{ inputs.force_download }}" = "true" ]; then rm -f "$EXE"; fi
           ok=1
-          if [ -f "$ZIP" ] && echo "$FW_ZIP_SHA256  $ZIP" | sha256sum -c --quiet -; then
-            echo "cached zip verified: $ZIP" >> firmware.log
+          if [ -f "$EXE" ] && echo "$FW_EXE_SHA256  $EXE" | sha256sum -c --quiet -; then
+            echo "cached package verified: $EXE" >> firmware.log
             ok=0
           else
-            rm -f "$ZIP"
-            sudo python3 -m pip install --quiet --break-system-packages 'gdown>=5' >> firmware.log 2>&1
-            for attempt in 1 2 3 4 5 6; do
-              rm -f "dl-tmp/$FW_ZIP_NAME"
-              gdown "https://drive.google.com/file/d/$FW_DRIVE_ID/view" -O "dl-tmp/$FW_ZIP_NAME" >> firmware.log 2>&1
-              if echo "$FW_ZIP_SHA256  dl-tmp/$FW_ZIP_NAME" | sha256sum -c --quiet - >> firmware.log 2>&1; then
-                cp "dl-tmp/$FW_ZIP_NAME" "$ZIP"
+            rm -f "$EXE"
+            for attempt in 1 2 3 4; do
+              rm -f "dl-tmp/$FW_EXE_NAME"
+              curl -fL --retry 2 --retry-delay 10 --connect-timeout 30 \
+                -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36" \
+                -o "dl-tmp/$FW_EXE_NAME" "$FW_URL" >> firmware.log 2>&1
+              if echo "$FW_EXE_SHA256  dl-tmp/$FW_EXE_NAME" | sha256sum -c --quiet - >> firmware.log 2>&1; then
+                cp "dl-tmp/$FW_EXE_NAME" "$EXE"
                 echo "download verified on attempt $attempt" >> firmware.log
                 ok=0
                 break
               fi
               echo "attempt $attempt: download failed verification" >> firmware.log
-              sleep 180
+              sleep 60
             done
             if [ $ok -ne 0 ]; then
-              echo "hint: if gdown reported 'Too many users have viewed or downloaded this file recently', that is Google's anonymous-download quota on this popular file; it clears within hours. Re-run the workflow later (the weekly schedule retries too); once one run succeeds the verified zip is cached and later runs skip Drive." >> firmware.log
+              echo "hint: see the curl/sha256 errors above in firmware.log; the exe and .C0/.V05 SHA-256 pins guarantee the contents, so a failure here means the mirror did not serve the pinned package (server down, login wall, or substituted file) — re-run later; the weekly schedule retries." >> firmware.log
             fi
           fi
           ls -lh downloads-firmware >> firmware.log 2>&1
@@ -145,19 +150,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache the firmware zip
+      - name: Cache the firmware package
         uses: actions/cache@v4
         with:
           path: downloads-firmware
-          key: nokian70-rm84-${{ env.FW_ZIP_SHA256 }}
+          key: nokian70-rm84exe-${{ env.FW_EXE_SHA256 }}
           restore-keys: |
-            nokian70-rm84-
+            nokian70-rm84exe-
 
       - name: Unpack and verify the .C0/.V05 pair
         run: |
           set +e
           mkdir -p work/fw
-          python3 -m zipfile -e "downloads-firmware/$FW_ZIP_NAME" work >> firmware.log 2>&1
+          # The data-package .exe is a self-extracting archive (ZIP- or RAR-based
+          # depending on vintage); 7z opens both. It contains the .C0 plus every
+          # EURO variant .V*; only the pinned pair goes forward.
+          sudo apt-get update -qq >> firmware.log 2>&1
+          sudo apt-get install -y -qq p7zip-full >> firmware.log 2>&1
+          7z x -y -owork/pkg "downloads-firmware/$FW_EXE_NAME" >> firmware.log 2>&1
           CORE=$(find work -iname 'RM84_51003301.C0' | head -n 1)
           VAR=$(find work -iname 'RM84_51003301.V05' | head -n 1)
           if [ -z "$CORE" ] || [ -z "$VAR" ]; then
@@ -165,7 +175,7 @@ jobs:
             find work -type f >> firmware.log 2>&1
             tail -n 60 firmware.log
             tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
-            echo "::error title=No RM84_51003301.C0/.V05 pair in the firmware zip::$tailmsg"
+            echo "::error title=No RM84_51003301.C0/.V05 pair in the firmware package::$tailmsg"
             exit 1
           fi
           echo "$CORE_SHA256  $CORE" | sha256sum -c - >> firmware.log 2>&1
@@ -185,7 +195,7 @@ jobs:
         run: |
           set +e
           # eka1/tools/rm1_nand.py imports numpy (the desktop had it; the runner's
-          # python3 -I does not) — install it system-wide, as with gdown above.
+          # python3 -I does not) — install it system-wide, as with p7zip above.
           sudo python3 -m pip install --quiet --break-system-packages numpy >> firmware.log 2>&1
           python3 android-n70/tools/make_bundle.py "$FWDIR" >> firmware.log 2>&1
           rc=$?
