@@ -249,16 +249,18 @@ class MainActivityWiring(unittest.TestCase):
 
 class FirmwareWorkflow(unittest.TestCase):
     """The no-PC firmware path (.github/workflows/android-n70-firmware.yml): downloads the
-    verified V5.1003.3 zip from its Drive mirror, unpacks the .C0/.V05 pair, runs the same
-    make_bundle.py and publishes the bundle artifact. Text-level checks (no yaml dependency
-    in the host gate): the pins, the tool call and the artifact name are what must not
-    silently rot."""
+    V5.1003.3 EURO data-package exe from service-gsm.net (the Drive mirror was replaced
+    2026-12-21 after its anonymous-download quota flaked across seven test dispatches),
+    extracts the .C0/.V05 pair, runs make_bundle.py and publishes the bundle artifact.
+    Text-level checks (no yaml dependency in the host gate): the pins, the tool call and
+    the artifact name are what must not silently rot."""
 
     def test_firmware_workflow_wiring(self):
         text = open(os.path.join(ROOT, '.github/workflows/android-n70-firmware.yml')).read()
         self.assertIn('workflow_dispatch', text)
-        self.assertIn('15o9LRL7Qu_Grkct6HE7lHUWT9Y5Kr38F', text)   # the Drive file id pin
-        self.assertIn('b56ef6c82bacc748d651638900c36087870da3225a3f8db425e9790ab06c1576', text)   # the zip's SHA-256
+        self.assertIn('service-gsm.net', text)   # the static mirror host (replaced Drive)
+        self.assertIn('RM-84_dp_v14.0_SW_5.1003.3.0.1_EURO.exe', text)   # the data-package exe
+        self.assertIn('06b8054384fedf99529c1b2a5ff8437d3ae82410d796a6e0eb741652b44fd6c0', text)   # the exe's SHA-256 (ngfxe catalog)
         self.assertIn('b74582bd8052906ae9d7b22a53b6b01a86b574fb11493da70a3099bc4776af4f', text)   # the .C0's SHA-256
         self.assertIn('e6893e9f19fd1a93e0b36136fa89d61c174233bb29328fe1f6cd15051337e190', text)   # the .V05's SHA-256
         self.assertIn('android-n70/tools/make_bundle.py', text)
@@ -269,10 +271,12 @@ class FirmwareWorkflow(unittest.TestCase):
         # throw away a verified download — run 51376110411 did exactly that).
         self.assertIn('fetch-zip:', text)
         self.assertIn('needs: fetch-zip', text)
-        # Drive's anonymous-download quota opens and closes run to run (observed);
-        # the fetch job retries across ~20 minutes to catch a brief opening.
-        self.assertIn('for attempt in 1 2 3 4 5 6', text)
-        self.assertIn('sleep 180', text)
+        # The .exe is a self-extracting archive (ZIP- or RAR-based by vintage);
+        # 7z opens both. The fetch job retries a few times for transient errors.
+        self.assertIn('p7zip-full', text)
+        self.assertIn('for attempt in 1 2 3 4', text)
+        self.assertIn('sleep 60', text)
+        self.assertNotIn('drive.google.com', text)   # the quota-flaky source stays replaced
         self.assertIn('nokian70-bundle.zip', text)
 
 
