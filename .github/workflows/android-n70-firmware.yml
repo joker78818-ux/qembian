@@ -1,0 +1,198 @@
+# Android N70 firmware bundle: the setup+bundling half of the android-n70 tutorial
+# (android-n70/README.md), done on the runner instead of a PC.
+#
+# Downloads the Nokia N70 (RM-84) V5.1003.3 firmware zip from its Google Drive mirror
+# (firmwarefile.com's free mirror of Nokia_N70-1_RM-84_V14.0_SW_5.1003.3.0.1.zip), verifies
+# it against the SHA-256 pins from the desktop bring-up (docs/devices/nokia-n70-rm84/
+# bring-up.md), unpacks Firmware/RM-84/ until RM84_51003301.C0/.V05 appear, runs
+# android-n70/tools/make_bundle.py, and uploads the result as the nokian70-bundle artifact
+# (a zip holding the nokian70/ bundle directory: import it in the app with "Import bundle
+# zip…", android-n70/README.md tutorial step 4).
+#
+# No firmware is committed to the repository: it is fetched at run time, transformed by the
+# same pipeline the desktop prepare uses (tools/fiasco.py, eka1/tools/xzip_core.py,
+# eka1/tools/rm1_nand.py), and published only as a short-lived workflow artifact (30 days;
+# the weekly schedule re-makes it). Run manually (workflow_dispatch, optionally forcing a
+# fresh download past the cache) or let the schedule refresh it.
+#
+# Why Drive: no hash-pinnable copy of the V5.1003.3 set was found on the Internet Archive
+# (the Nokia_BB5_firmwares item locks its files; the N0000 shard carries only the older
+# 5.0737.3.0.1 core, whose ROM the board's patches are not tuned for). The Drive file is
+# the same named zip the desktop bring-up used; the pins below make any substitution
+# fail loudly instead of publishing a wrong bundle.
+
+name: Android N70 firmware bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_download:
+        description: "Re-download the firmware zip instead of using the cached copy"
+        type: boolean
+        default: false
+  schedule:
+    # Mondays 05:37 UTC: keep a fresh bundle downloadable (the download cache
+    # makes this cheap; the artifact's 30-day retention then never lapses).
+    - cron: "37 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: androidn70-firmware-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # firmwarefile.com's free mirror (Google Drive) of the owner's archive zip; the
+  # SHA-256 pins are the bring-up inventory's values [V desktop run]: the zip, then
+  # the extracted core and variant files (checked again after unpacking).
+  FW_DRIVE_ID: "15o9LRL7Qu_Grkct6HE7lHUWT9Y5Kr38F"
+  FW_ZIP_NAME: "Nokia_N70-1_RM-84_V14.0_SW_5.1003.3.0.1.zip"
+  FW_ZIP_SHA256: "b56ef6c82bacc748d651638900c36087870da3225a3f8db425e9790ab06c1576"
+  CORE_SHA256: "b74582bd8052906ae9d7b22a53b6b01a86b574fb11493da70a3099bc4776af4f"
+  VARIANT_SHA256: "e6893e9f19fd1a93e0b36136fa89d61c174233bb29328fe1f6cd15051337e190"
+
+jobs:
+  bundle:
+    name: Firmware bundle (N70 RM-84 V5.1003.3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the firmware zip
+        uses: actions/cache@v4
+        with:
+          path: downloads-firmware
+          key: nokian70-rm84-${{ env.FW_ZIP_SHA256 }}
+          restore-keys: |
+            nokian70-rm84-
+
+      # gdown does the Drive confirm-token dance for the 225 MB file. The download
+      # lands in dl-tmp/ and is promoted only after its SHA-256 verifies, so a bad
+      # mirror response can never poison the cache under the zip's real name.
+      - name: Download and verify the firmware zip
+        run: |
+          set +e
+          mkdir -p downloads-firmware dl-tmp
+          ZIP="downloads-firmware/$FW_ZIP_NAME"
+          if [ "${{ inputs.force_download }}" = "true" ]; then rm -f "$ZIP"; fi
+          ok=1
+          if [ -f "$ZIP" ] && echo "$FW_ZIP_SHA256  $ZIP" | sha256sum -c --quiet -; then
+            echo "cached zip verified: $ZIP" >> firmware.log
+            ok=0
+          else
+            rm -f "$ZIP"
+            sudo python3 -m pip install --quiet --break-system-packages 'gdown>=5' >> firmware.log 2>&1
+            for attempt in 1 2 3; do
+              rm -f "dl-tmp/$FW_ZIP_NAME"
+              gdown --id "$FW_DRIVE_ID" -O "dl-tmp/$FW_ZIP_NAME" >> firmware.log 2>&1
+              if echo "$FW_ZIP_SHA256  dl-tmp/$FW_ZIP_NAME" | sha256sum -c --quiet - >> firmware.log 2>&1; then
+                cp "dl-tmp/$FW_ZIP_NAME" "$ZIP"
+                echo "download verified on attempt $attempt" >> firmware.log
+                ok=0
+                break
+              fi
+              echo "attempt $attempt: download failed verification" >> firmware.log
+              sleep 20
+            done
+          fi
+          ls -lh downloads-firmware >> firmware.log 2>&1
+          tail -n 60 firmware.log
+          if [ $ok -ne 0 ]; then
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=Firmware download failed verification::$tailmsg"
+          fi
+          exit $ok
+
+      - name: Unpack and verify the .C0/.V05 pair
+        run: |
+          set +e
+          mkdir -p work/fw
+          python3 -m zipfile -e "downloads-firmware/$FW_ZIP_NAME" work >> firmware.log 2>&1
+          CORE=$(find work -iname 'RM84_51003301.C0' | head -n 1)
+          VAR=$(find work -iname 'RM84_51003301.V05' | head -n 1)
+          if [ -z "$CORE" ] || [ -z "$VAR" ]; then
+            echo "core=$CORE variant=$VAR" >> firmware.log
+            find work -type f >> firmware.log 2>&1
+            tail -n 60 firmware.log
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=No RM84_51003301.C0/.V05 pair in the firmware zip::$tailmsg"
+            exit 1
+          fi
+          echo "$CORE_SHA256  $CORE" | sha256sum -c - >> firmware.log 2>&1
+          rc1=$?
+          echo "$VARIANT_SHA256  $VAR" | sha256sum -c - >> firmware.log 2>&1
+          rc2=$?
+          tail -n 60 firmware.log
+          if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=Firmware file checksum mismatch::$tailmsg"
+            exit 1
+          fi
+          cp "$CORE" "$VAR" work/fw/
+          echo "FWDIR=$PWD/work/fw" >> "$GITHUB_ENV"
+
+      - name: Make the bundle
+        run: |
+          set +e
+          python3 android-n70/tools/make_bundle.py "$FWDIR" >> firmware.log 2>&1
+          rc=$?
+          tail -n 60 firmware.log
+          if [ "$rc" -ne 0 ]; then
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=Bundle creation failed::$tailmsg"
+          fi
+          exit $rc
+
+      - name: Zip the bundle and summarize
+        run: |
+          set +e
+          python3 - <<'PY' >> firmware.log 2>&1
+          import hashlib, os, zipfile
+          src = 'build/android-n70/bundles'
+          out = 'nokian70-bundle.zip'
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+              for dirpath, _, files in os.walk(src):
+                  for f in sorted(files):
+                      p = os.path.join(dirpath, f)
+                      z.write(p, os.path.relpath(p, src))
+          data = open(out, 'rb').read()
+          print('%s: %d bytes, sha256 %s' % (out, len(data), hashlib.sha256(data).hexdigest()))
+          PY
+          rc=$?
+          tail -n 60 firmware.log
+          if [ "$rc" -ne 0 ]; then
+            tailmsg=$(tail -n 30 firmware.log | sed 's/%/%25/g' | awk '{printf "%s%s", sep, $0; sep="%0A"}')
+            echo "::error title=Packaging failed::$tailmsg"
+            exit 1
+          fi
+          {
+            echo "## Nokia N70 firmware bundle"
+            echo
+            echo 'Download the **nokian70-bundle** artifact below, get the extracted zip onto the'
+            echo 'phone, and in the app tap **Import bundle zip…** on the no-bundle screen and pick'
+            echo 'it (android-n70/README.md, tutorial) — or push it from a PC with push_bundle.sh.'
+            echo
+            echo '```'
+            cat build/android-n70/bundles/nokian70/bundle.json
+            echo '```'
+            sha256sum nokian70-bundle.zip
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: nokian70-bundle
+          path: nokian70-bundle.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-n70-firmware-logs
+          path: firmware.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -2,12 +2,13 @@
 """android-n70: the Nokia N70 app (QEMU inside an Android app, org.qembian.phonen70).
 
 Structure and wiring, the bundle tool against synthetic firmware files (the FIASCO/xzip/NAND
-pipeline itself is the desktop bring-up's tooling, exercised by the real run in CI-less manual
-use; here the finders, the header check and the bundle layout are pinned), the native build's
-board overlay kept in sync with the desktop qemu-ngage build, and every key the app can send
-checked against the board's own table (RM84_KEYS in src/qemu-ngage/hw/arm/nokia6630_keys.h).
-The Kotlin unit tests (KeyMapTest, PpmTest) run under Gradle in CI; the APK audit (native
-library present and the app's own) is the android-n70 workflow's Check step.
+pipeline itself is the desktop bring-up's tooling, exercised end to end by the
+android-n70-firmware workflow; here the finders, the header check and the bundle layout are
+pinned), the native build's board overlay kept in sync with the desktop qemu-ngage build, and
+every key the app can send checked against the board's own table (RM84_KEYS in
+src/qemu-ngage/hw/arm/nokia6630_keys.h). The Kotlin unit tests (KeyMapTest, PpmTest) run under
+Gradle in CI; the APK audit (native library present and the app's own) is the android-n70
+workflow's Check step.
   python3 tests/androidn70_app_test.py
 """
 import importlib.util
@@ -244,6 +245,25 @@ class MainActivityWiring(unittest.TestCase):
         self.assertIn('69206016', kt)
         self.assertIn('devices/nokian70', kt)
         self.assertIn('"n70.flash"', kt)
+
+
+class FirmwareWorkflow(unittest.TestCase):
+    """The no-PC firmware path (.github/workflows/android-n70-firmware.yml): downloads the
+    verified V5.1003.3 zip from its Drive mirror, unpacks the .C0/.V05 pair, runs the same
+    make_bundle.py and publishes the bundle artifact. Text-level checks (no yaml dependency
+    in the host gate): the pins, the tool call and the artifact name are what must not
+    silently rot."""
+
+    def test_firmware_workflow_wiring(self):
+        text = open(os.path.join(ROOT, '.github/workflows/android-n70-firmware.yml')).read()
+        self.assertIn('workflow_dispatch', text)
+        self.assertIn('15o9LRL7Qu_Grkct6HE7lHUWT9Y5Kr38F', text)   # the Drive file id pin
+        self.assertIn('b56ef6c82bacc748d651638900c36087870da3225a3f8db425e9790ab06c1576', text)   # the zip's SHA-256
+        self.assertIn('b74582bd8052906ae9d7b22a53b6b01a86b574fb11493da70a3099bc4776af4f', text)   # the .C0's SHA-256
+        self.assertIn('e6893e9f19fd1a93e0b36136fa89d61c174233bb29328fe1f6cd15051337e190', text)   # the .V05's SHA-256
+        self.assertIn('android-n70/tools/make_bundle.py', text)
+        self.assertIn('name: nokian70-bundle', text)
+        self.assertIn('nokian70-bundle.zip', text)
 
 
 if __name__ == '__main__':

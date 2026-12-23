@@ -35,10 +35,14 @@ FIASCO split → xzip inflate → `rm1_nand.py` NAND, plus `isi-replies-rm84.txt
 QMP screendump polling, and the RM84 keypad drawn under it. The bundle's `rom/nand.img` is the
 pristine NAND below; the board seeds the kept `n70.flash` from it on first start, so no
 `--flash-from` seed is needed (one can still be passed). Tutorial, firmware hashes and limits:
-[android-n70/README.md](../../../android-n70/README.md). There is no CI firmware shortcut for
-the N70 yet [doubt: no openly downloadable, hash-pinnable copy of the V 5.1003.3 set was
-found — the archive.org BB5 item locks its files]; `tests/androidn70_app_test.py` pins the
-app's wiring the same way the 9210's test does.
+[android-n70/README.md](../../../android-n70/README.md). The CI shortcut is
+`.github/workflows/android-n70-firmware.yml`: it downloads the owner's zip from its Google
+Drive mirror (file id pinned there — no hash-pinnable copy exists on the Internet Archive:
+the BB5 item locks its files, and the N0000 shard's 5.0737 core is not a substitute, the
+board's ROM patches are tuned for 5.1003.3), verifies the zip/.C0/.V05 SHA-256 pins above,
+runs `make_bundle.py` and uploads the `nokian70-bundle` artifact weekly [I: the Drive file
+is the owner's zip — the pins make a substitution fail loudly]. `tests/androidn70_app_test.py`
+pins the app's wiring (and the workflow's pins) the same way the 9210's test does.
 
 Prepare the images once (all git-ignored):
 
