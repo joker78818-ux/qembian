@@ -283,8 +283,8 @@ jobs:
           grep -B4 -A1 'bl.*0xdc4' work/disasm-arm.txt | tail -n 48 > work/dc4sites.txt
           grep -B4 -A1 'bl.*0x167c' work/disasm-arm.txt | head -n 14 >> work/dc4sites.txt
           emit "RM-718 all dc4 call sites (grep -B4 -A1, last 62 lines)" work/dc4sites.txt
-          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x1850 --stop-address=0x1984 work/slice.bin > work/slice-a.txt 2>>firmware.log
-          emit "RM-718 allocator wrapper + bump, ARM disassembly (image+0x1850..0x1984)" work/slice-a.txt
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0xbd8 --stop-address=0xd48 work/slice.bin > work/slice-a.txt 2>>firmware.log
+          emit "RM-718 dc4 T[13] handler + helpers, ARM disassembly (image+0xbd8..0xd48)" work/slice-a.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):

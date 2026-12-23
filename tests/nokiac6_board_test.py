@@ -60,6 +60,7 @@ class Machine(unittest.TestCase):
         self.assertIn('"nokiac6.context"', s)
         self.assertIn('"nokiac6.trace"', s)  # [fp+16] tail-jump word is traced
         self.assertIn('memory_region_add_subregion_overlap(sys, 0x1000, ctx, 1);', s)
+        self.assertIn('"nokiac6.page2000"', s)  # split page: allocator L2 RAM vs dc4 table/code ROM span
 
     def test_xloader_list(self):
         """setup code walks a tagged list at VA 0xEB000778 with the MMU off (X-loader-built,

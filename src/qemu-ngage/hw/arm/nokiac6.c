@@ -132,6 +132,69 @@ static void c6_unknown(MemoryRegion *sys, hwaddr base, uint64_t size, const char
 
 /* ---- machine ------------------------------------------------------------------------------------- */
 
+/*
+ * Split page at PA 0x2000..0x3000 (priority 3, over flash + ctx overlay):
+ * the dc4(9) allocator hands the builder a 0x1000-byte L2 at VA 0x2000,
+ * and the builder memsets it — but the same VA page holds the dc4 handler
+ * bodies (T[3]/T[5] at 0x204c/0x2064, T[7]/T[8] at 0x24c4/0x24f4) and the
+ * dc4 dispatch table ([sl+28] = 0x26c4) that [run 51353773140] immediately
+ * reads back (T[10] fetch, PT-install descriptor stores/slot checks). On
+ * hardware VA 0x2000 is allocator RAM while the XIP image (table+code) is
+ * mapped at a different VA, so both survive; here one VA page must serve
+ * both. Reads return ROM bytes for the protected code/table span
+ * (offsets 0x04c..0x800, covering T[3]..T[8] entries and table[0..~48])
+ * and the RAM buffer elsewhere (buffer pre-seeded with the ROM page, so
+ * pre-memset code fetches in the gaps still see ROM bytes); writes to the
+ * protected span drop, writes elsewhere land in the buffer (memset,
+ * L2 descriptor stores). L2 slots in the writable gaps: offsets
+ * 0x000..0x04c (slots 0..0x12) and 0x800..0x1000 (slots 0x200..0x3ff).
+ */
+typedef struct {
+    MemoryRegion mr;
+    uint8_t rom[0x1000];
+    uint8_t buf[0x1000];
+} C6Page2000;
+
+static bool c6_page2000_protected(hwaddr off)
+{
+    return off >= 0x04c && off < 0x800;
+}
+
+static uint64_t c6_page2000_read(void *opaque, hwaddr addr, unsigned size)
+{
+    C6Page2000 *p = opaque;
+    uint64_t v = 0;
+    unsigned i;
+
+    for (i = 0; i < size; i++) {
+        uint8_t b = c6_page2000_protected(addr + i) ? p->rom[addr + i]
+                                                   : p->buf[addr + i];
+        v |= (uint64_t)b << (i * 8);
+    }
+    return v;
+}
+
+static void c6_page2000_write(void *opaque, hwaddr addr, uint64_t val,
+                              unsigned size)
+{
+    C6Page2000 *p = opaque;
+    unsigned i;
+
+    for (i = 0; i < size; i++) {
+        if (!c6_page2000_protected(addr + i)) {
+            p->buf[addr + i] = (uint8_t)(val >> (i * 8));
+        }
+    }
+}
+
+static const MemoryRegionOps c6_page2000_ops = {
+    .read = c6_page2000_read,
+    .write = c6_page2000_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+    .impl = { .min_access_size = 1, .max_access_size = 4 },
+};
+
 static void c6_uart_irq(void *opaque, int n, int level)
 {
     /* no interrupt controller modelled yet: the UART3 IRQ goes nowhere */
@@ -366,12 +429,30 @@ static void nokiac6_init(MachineState *machine)
      * in this model PA 0x4000+ is the read-only flash, so the L1 memset
      * and descriptor stores were dropped and the occupied-slot check at
      * image+0x1598 misfired on ROM words [run 51352588950]. The L2
-     * allocation at 0x2000 stays in the read-only overlay span (its
-     * memset writes drop, preserving the dc4 table — see the ctx note).
+     * allocation at 0x2000 is the split nokiac6.page2000 region below
+     * (its span also holds the dc4 table + handler bodies, so plain RAM
+     * there would let the builder memset zero them).
      */
     MemoryRegion *lowram = g_new(MemoryRegion, 1);
     memory_region_init_ram(lowram, NULL, "nokiac6.lowram", 0x1c000, &error_fatal);
     memory_region_add_subregion_overlap(sys, 0x4000, lowram, 2);
+    /*
+     * Split page at VA 0x2000..0x3000 (priority 3): the allocator's L2
+     * allocation lands here, but so do the dc4 handler bodies and the
+     * dispatch table the boot reads right after the L2 memset — see
+     * C6Page2000 above. [run 51353773140] boot #2 panicked at the
+     * PT-install occupied-slot check (image+0x149c) reading ROM words
+     * from L2 slots in this page.
+     */
+    {
+        C6Page2000 *p2 = g_new(C6Page2000, 1);
+
+        memcpy(p2->rom, rom + 0x2000, 0x1000);
+        memcpy(p2->buf, rom + 0x2000, 0x1000);
+        memory_region_init_io(&p2->mr, NULL, &c6_page2000_ops, p2,
+                              "nokiac6.page2000", 0x1000);
+        memory_region_add_subregion_overlap(sys, 0x2000, &p2->mr, 3);
+    }
     /*
      * X-loader descriptor window: before the stub enables its own MMU, setup code at
      * image+0x1b0c walks a tagged linked list at VA 0xEB000778 (walk at 0x1dbc; head is the
