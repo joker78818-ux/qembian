@@ -123,4 +123,37 @@ class FirmwareBuilderTest {
         assertEquals(FirmwareBuilder.bundleJson(), File(out, "bundle.json").readText())
         dir.deleteRecursively()
     }
+
+    @Test
+    fun installBundleSwapsInAndVerifies() {
+        val dir = tempDir()
+        val parent = File(dir, "bundles").apply { mkdirs() }
+        val staging = File(parent, "nokian70.building")
+        val target = File(parent, "nokian70")
+        val rom = byteArrayOf(1, 2, 3)
+        val nand = ByteArray(FirmwareBuilder.FLASH_SIZE) { 0xFF.toByte() }
+
+        // fresh install: staging moves in whole, nothing left behind
+        FirmwareBuilder.writeBundle(rom, nand, "isi-text", staging)
+        FirmwareBuilder.installBundle(staging, target)
+        assertArrayEquals(rom, File(target, "rom/ROM.bin").readBytes())
+        assertEquals(FirmwareBuilder.FLASH_SIZE.toLong(), File(target, "rom/nand.img").length())
+        assertTrue(File(target, "qemu-args.txt").isFile)
+        assertTrue("staging left behind", !staging.exists())
+
+        // replacing an existing bundle: the old contents are gone
+        File(target, "stale-file").writeText("old")
+        FirmwareBuilder.writeBundle(byteArrayOf(9), nand, "isi2", staging)
+        FirmwareBuilder.installBundle(staging, target)
+        assertTrue("stale file survived the swap", !File(target, "stale-file").exists())
+        assertEquals("isi2", File(target, "isi-replies-rm84.txt").readText())
+
+        // a bundle that did not land intact is refused in words
+        FirmwareBuilder.writeBundle(rom, byteArrayOf(1, 2, 3), "isi", staging)
+        val bad = assertThrows(IllegalArgumentException::class.java) {
+            FirmwareBuilder.installBundle(staging, target)
+        }
+        assertTrue(bad.message!!.contains("did not land intact"))
+        dir.deleteRecursively()
+    }
 }

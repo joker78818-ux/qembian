@@ -264,6 +264,8 @@ class InAppBuilderWiring(unittest.TestCase):
         self.assertIn('RM84_51003301.C0', fb)
         self.assertIn('b74582bd8052906ae9d7b22a53b6b01a86b574fb11493da70a3099bc4776af4f', fb)   # the .C0's SHA-256
         self.assertIn('e6893e9f19fd1a93e0b36136fa89d61c174233bb29328fe1f6cd15051337e190', fb)   # the .V05's SHA-256
+        self.assertIn('.building', fb)   # staging sits beside the target: same-folder swap
+        self.assertIn('fun installBundle', fb)   # rename-or-copy + landed-intact verification
         for name in ('Fiasco', 'Xzip', 'Rm1Nand'):
             kt = read('app/src/main/java/org/qembian/phonen70/%s.kt' % name)
             self.assertIn('object %s' % name, kt)
@@ -276,6 +278,10 @@ class InAppBuilderWiring(unittest.TestCase):
         self.assertIn('REQ_BUILD_ZIP', kt)
         self.assertIn('Build bundle from firmware zip', kt)
         self.assertIn('FirmwareBuilder.build', kt)
+        # after a build the app starts from the folder it just built and verified,
+        # not from a fresh bundle search (which reported "no bundle" on device)
+        self.assertIn('File(filesDir, "bundles/nokian70")', kt)
+        self.assertNotIn('built, but no bundle found afterwards', kt)
 
     def test_firmware_workflow_is_the_builder_test_workflow(self):
         text = open(os.path.join(ROOT, '.github/workflows/android-n70-firmware.yml')).read()

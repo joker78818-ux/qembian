@@ -496,15 +496,12 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 if (err == null) {
-                    val b = findBundle()
-                    Log.i("qembiann70", "bundle built in the app: $b")
-                    if (b != null) {
-                        startPhone(b)
-                    } else {
-                        noteError("built, but no bundle found afterwards (looked in: " +
-                            bundleRoots().joinToString(", ") { it.absolutePath } + ")")
-                        showNoBundle()
-                    }
+                    // build() verified the bundle landed intact at bundles/nokian70 — start
+                    // from there directly (findBundle's search is for bundles placed by
+                    // other means; a just-built one needs no searching)
+                    val built = File(filesDir, "bundles/nokian70")
+                    Log.i("qembiann70", "bundle built in the app: $built")
+                    startPhone(built)
                 } else {
                     Log.e("qembiann70", "building the bundle failed", err)
                     noteError("building the bundle: ${err.javaClass.simpleName}: ${err.message}")

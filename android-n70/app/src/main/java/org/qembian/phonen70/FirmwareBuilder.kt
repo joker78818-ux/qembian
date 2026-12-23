@@ -91,12 +91,21 @@ object FirmwareBuilder {
             require(nand.size == FLASH_SIZE) { "built NAND is ${nand.size} bytes, not $FLASH_SIZE" }
 
             onProgress("Writing the bundle…")
-            val staging = File(workDir, "bundle")
-            writeBundle(x.rom, nand, isiText, staging)
-            targetBundleDir.parentFile?.mkdirs()
-            if (targetBundleDir.exists()) targetBundleDir.deleteRecursively()
-            if (!staging.renameTo(targetBundleDir)) {
-                throw IllegalArgumentException("could not move the built bundle into ${targetBundleDir.path}")
+            // staging beside the target (same folder, so the final rename is same-filesystem
+            // by construction), then swapped in and verified where it landed
+            val parent = targetBundleDir.parentFile
+                ?: throw IllegalArgumentException("the bundle folder ${targetBundleDir.path} has no parent folder")
+            parent.mkdirs()
+            val staging = File(parent, targetBundleDir.name + ".building")
+            staging.deleteRecursively()
+            try {
+                writeBundle(x.rom, nand, isiText, staging)
+                installBundle(staging, targetBundleDir)
+            } catch (t: Throwable) {
+                staging.deleteRecursively()
+                if (t is IllegalArgumentException) throw t
+                throw IllegalArgumentException(
+                    "writing the built bundle failed: ${t.javaClass.simpleName}: ${t.message}")
             }
             onProgress("Done")
         } finally {
@@ -194,5 +203,24 @@ object FirmwareBuilder {
         File(out, "isi-replies-rm84.txt").writeText(isiText)
         File(out, "qemu-args.txt").writeText(qemuArgs().joinToString("\n") + "\n")
         File(out, "bundle.json").writeText(bundleJson())
+    }
+
+    /** Moves the staged bundle [staging] into [target] (replacing it), then verifies the
+     *  files the app needs actually landed there. The rename is same-folder (staging sits
+     *  beside the target), with a copy as fallback — File.renameTo refuses across mounts. */
+    fun installBundle(staging: File, target: File) {
+        if (target.exists()) target.deleteRecursively()
+        if (!staging.renameTo(target)) {
+            staging.copyRecursively(target, overwrite = true)
+            staging.deleteRecursively()
+        }
+        val ok = File(target, "qemu-args.txt").isFile &&
+            File(target, "rom/ROM.bin").let { it.isFile && it.length() > 0 } &&
+            File(target, "rom/nand.img").let { it.isFile && it.length() == FLASH_SIZE.toLong() }
+        if (!ok) {
+            throw IllegalArgumentException(
+                "the built bundle did not land intact at ${target.path} (contents: " +
+                    "${target.list()?.joinToString(", ")})")
+        }
     }
 }
