@@ -247,37 +247,43 @@ class MainActivityWiring(unittest.TestCase):
         self.assertIn('"n70.flash"', kt)
 
 
-class FirmwareWorkflow(unittest.TestCase):
-    """The no-PC firmware path (.github/workflows/android-n70-firmware.yml): downloads the
-    V5.1003.3 EURO data-package exe from service-gsm.net (the Drive mirror was replaced
-    2026-12-21 after its anonymous-download quota flaked across seven test dispatches),
-    extracts the .C0/.V05 pair, runs make_bundle.py and publishes the bundle artifact.
-    Text-level checks (no yaml dependency in the host gate): the pins, the tool call and
-    the artifact name are what must not silently rot."""
+class InAppBuilderWiring(unittest.TestCase):
+    """The on-phone bundle builder (FirmwareBuilder.kt + the Fiasco/Xzip/Rm1Nand.kt ports of
+    tools/fiasco.py, eka1/tools/xzip_core.py and eka1/tools/rm1_nand.py): the app takes the
+    firmware zip the user already has (RM84_51003301.C0 + .V05 inside — the same pair
+    Bundle.findall_core/find_variant select on the PC), verifies the SHA-256 pins and builds
+    ROM.bin + nand.img on-device. CI therefore downloads no proprietary firmware any more:
+    the firmware workflow's earlier Drive mirror died on Drive's anonymous quota and its
+    service-gsm.net replacement is paywalled (dispatch 51394679863 [V 2026-12-23]), so the
+    workflow now only runs the ports' unit tests. Text-level pins (no yaml dependency in
+    the host gate): the builder, its pins and the button/flow must not silently rot."""
 
-    def test_firmware_workflow_wiring(self):
+    def test_builder_ports_and_pins(self):
+        fb = read('app/src/main/java/org/qembian/phonen70/FirmwareBuilder.kt')
+        self.assertIn('object FirmwareBuilder', fb)
+        self.assertIn('RM84_51003301.C0', fb)
+        self.assertIn('b74582bd8052906ae9d7b22a53b6b01a86b574fb11493da70a3099bc4776af4f', fb)   # the .C0's SHA-256
+        self.assertIn('e6893e9f19fd1a93e0b36136fa89d61c174233bb29328fe1f6cd15051337e190', fb)   # the .V05's SHA-256
+        for name in ('Fiasco', 'Xzip', 'Rm1Nand'):
+            kt = read('app/src/main/java/org/qembian/phonen70/%s.kt' % name)
+            self.assertIn('object %s' % name, kt)
+        # the ISI reply table the built bundle carries ships as an APK asset
+        self.assertTrue(os.path.isfile(os.path.join(
+            APP, 'app/src/main/assets/isi-replies-rm84.txt')))
+
+    def test_build_flow_wiring(self):
+        kt = read('app/src/main/java/org/qembian/phonen70/MainActivity.kt')
+        self.assertIn('REQ_BUILD_ZIP', kt)
+        self.assertIn('Build bundle from firmware zip', kt)
+        self.assertIn('FirmwareBuilder.build', kt)
+
+    def test_firmware_workflow_is_the_builder_test_workflow(self):
         text = open(os.path.join(ROOT, '.github/workflows/android-n70-firmware.yml')).read()
         self.assertIn('workflow_dispatch', text)
-        self.assertIn('service-gsm.net', text)   # the static mirror host (replaced Drive)
-        self.assertIn('RM-84_dp_v14.0_SW_5.1003.3.0.1_EURO.exe', text)   # the data-package exe
-        self.assertIn('06b8054384fedf99529c1b2a5ff8437d3ae82410d796a6e0eb741652b44fd6c0', text)   # the exe's SHA-256 (ngfxe catalog)
-        self.assertIn('b74582bd8052906ae9d7b22a53b6b01a86b574fb11493da70a3099bc4776af4f', text)   # the .C0's SHA-256
-        self.assertIn('e6893e9f19fd1a93e0b36136fa89d61c174233bb29328fe1f6cd15051337e190', text)   # the .V05's SHA-256
-        self.assertIn('android-n70/tools/make_bundle.py', text)
-        self.assertIn('numpy', text)   # rm1_nand.py imports it; the bare runner lacks it
-        self.assertIn('name: nokian70-bundle', text)
-        # The fetch-zip job owns the download so its success alone saves the cache
-        # (actions/cache saves only on job success; a late bundle failure must not
-        # throw away a verified download — run 51376110411 did exactly that).
-        self.assertIn('fetch-zip:', text)
-        self.assertIn('needs: fetch-zip', text)
-        # The .exe is a self-extracting archive (ZIP- or RAR-based by vintage);
-        # 7z opens both. The fetch job retries a few times for transient errors.
-        self.assertIn('p7zip-full', text)
-        self.assertIn('for attempt in 1 2 3 4', text)
-        self.assertIn('sleep 60', text)
-        self.assertNotIn('drive.google.com', text)   # the quota-flaky source stays replaced
-        self.assertIn('nokian70-bundle.zip', text)
+        self.assertIn('testDebugUnitTest', text)   # the Kotlin ports' unit tests
+        self.assertNotIn('FW_URL', text)   # no firmware download any more (the builder is in the APK)
+        self.assertNotIn('sha256sum -c', text)   # nothing is fetched, so nothing is verified
+        self.assertNotIn('name: nokian70-bundle', text)   # no more bundle artifact: the app builds it
 
 
 if __name__ == '__main__':

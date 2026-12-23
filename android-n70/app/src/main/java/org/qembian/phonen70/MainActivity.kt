@@ -37,6 +37,9 @@ import kotlin.concurrent.thread
  *  is a drawn N70 key); Exit is the floating button. The manifest's
  *  configChanges keep a rotation from recreating this activity under the running QEMU.
  *
+ *  The bundle can also be built here, on the phone, from the firmware zip
+ *  (FirmwareBuilder: the make_bundle.py pipeline in Kotlin).
+ *
  *  Failures on the import -> start path must never crash the app (2026-12-22: "after import
  *  crashes" — the first phone start on a real device died with no explanation): every step
  *  catches Throwable, persists the last problem to files/last-error.txt for the no-bundle
@@ -57,6 +60,11 @@ class MainActivity : Activity() {
 
     private var started = false
 
+    /** The no-bundle screen's message/actions while it is up, so a bundle build can narrate
+     *  into them and disable the buttons; cleared when the phone screen replaces it. */
+    private var noBundleMessage: TextView? = null
+    private var buildActions: List<Button> = emptyList()
+
     /** True once Native.start has returned: a later failure must not offer a second start. */
     @Volatile
     private var nativeStarted = false
@@ -64,6 +72,7 @@ class MainActivity : Activity() {
     private companion object {
         const val ARGS_NAME = "qemu-args.txt"
         const val REQ_IMPORT_ZIP = 70
+        const val REQ_BUILD_ZIP = 71
 
         @Volatile
         var crashHandlerInstalled = false
@@ -110,7 +119,11 @@ class MainActivity : Activity() {
                     "The phone didn't start.\n\n" else "No Nokia N70 bundle found.\n\n") +
                 "Make a bundle, then tap Retry — or tap \"Import bundle zip…\" and pick a\n" +
                 "bundle zip (a zip holding the nokian70/ folder, made on a PC; no\n" +
-                "file-manager moving needed):\n\n" +
+                "file-manager moving needed) — or tap \"Build bundle from firmware\n" +
+                "zip…\" and pick the Nokia N70 firmware zip and the app builds the\n" +
+                "bundle itself:\n\n" +
+                "• In the app: the firmware zip (RM84_51003301.C0 + .V05 inside;\n" +
+                "  the app checks their hashes, then builds ROM.bin and the NAND here)\n\n" +
                 "• With a PC (firmware dir = the RM84_51003301.C0 + .V05 files):\n" +
                 "  python3 android-n70/tools/make_bundle.py <firmware dir>\n" +
                 "  android-n70/tools/push_bundle.sh\n\n" +
@@ -145,11 +158,25 @@ class MainActivity : Activity() {
                 startActivityForResult(intent, REQ_IMPORT_ZIP)
             }
         }
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        buttons.addView(retry, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        buttons.addView(importButton, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val buildButton = Button(this).apply {
+            text = "Build bundle from firmware zip…"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                        "application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivityForResult(intent, REQ_BUILD_ZIP)
+            }
+        }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (b in listOf(retry, importButton, buildButton)) {
+            buttons.addView(b, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        noBundleMessage = msg
+        buildActions = listOf(retry, importButton, buildButton)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(msg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         col.addView(buttons, LinearLayout.LayoutParams(
@@ -174,6 +201,8 @@ class MainActivity : Activity() {
 
     private fun startPhoneInner(bundle: File) {
         started = true
+        noBundleMessage = null
+        buildActions = emptyList()
         val data = File(filesDir, "devices/nokian70").apply { mkdirs() }
         // a seeded NAND (make_bundle.py --flash-from flash.img) becomes the phone's kept flash
         // once; without one the board seeds n70.flash from the bundle's pristine rom/nand.img
@@ -330,8 +359,15 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_IMPORT_ZIP || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        when (requestCode) {
+            REQ_BUILD_ZIP -> buildBundleFromZip(uri)
+            REQ_IMPORT_ZIP -> importPickedBundle(uri)
+        }
+    }
+
+    private fun importPickedBundle(uri: Uri) {
         thread(name = "bundle-import") {
             // Throwable, not Exception: an OutOfMemoryError here must surface as text, not a crash
             val err: Throwable? = try {
@@ -428,6 +464,62 @@ class MainActivity : Activity() {
             }
         }
         return false
+    }
+
+    /** The picked firmware zip: build the bundle on the phone (FirmwareBuilder — the
+     *  make_bundle.py pipeline in Kotlin), into files/bundles/nokian70/, then start. The
+     *  no-bundle screen's message line narrates the stages and the buttons stay disabled
+     *  meanwhile; a failure lands in Last problem like any other, never a crash. */
+    private fun buildBundleFromZip(uri: Uri) {
+        buildButtonsEnabled(false)
+        setBuildStatus("Building the bundle on the phone…\nReading the picked zip…")
+        val picked = File(cacheDir, "build-firmware.zip")
+        thread(name = "bundle-build") {
+            val err: Throwable? = try {
+                try {
+                    picked.delete()
+                    val input = contentResolver.openInputStream(uri)
+                        ?: throw IllegalArgumentException("cannot read the picked file")
+                    input.use { ins -> picked.outputStream().use { ins.copyTo(it) } }
+                    Log.i("qembiann70", "picked firmware zip: ${picked.length()} bytes")
+                    val isi = assets.open("isi-replies-rm84.txt").bufferedReader().use { it.readText() }
+                    FirmwareBuilder.build(
+                        picked, File(cacheDir, "build-work"), File(filesDir, "bundles/nokian70"), isi) { stage ->
+                        runOnUiThread { setBuildStatus("Building the bundle on the phone…\n$stage") }
+                    }
+                } finally {
+                    picked.delete()
+                }
+                null
+            } catch (t: Throwable) {
+                t
+            }
+            runOnUiThread {
+                if (err == null) {
+                    val b = findBundle()
+                    Log.i("qembiann70", "bundle built in the app: $b")
+                    if (b != null) {
+                        startPhone(b)
+                    } else {
+                        noteError("built, but no bundle found afterwards (looked in: " +
+                            bundleRoots().joinToString(", ") { it.absolutePath } + ")")
+                        showNoBundle()
+                    }
+                } else {
+                    Log.e("qembiann70", "building the bundle failed", err)
+                    noteError("building the bundle: ${err.javaClass.simpleName}: ${err.message}")
+                    showNoBundle()
+                }
+            }
+        }
+    }
+
+    private fun setBuildStatus(text: String) {
+        noBundleMessage?.text = text
+    }
+
+    private fun buildButtonsEnabled(enabled: Boolean) {
+        for (b in buildActions) b.isEnabled = enabled
     }
 
     /** The screen, the way the desktop window gets it (eka1/tools/ngage_phone.py): ask QEMU for a
