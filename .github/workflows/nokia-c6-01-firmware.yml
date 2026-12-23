@@ -283,8 +283,8 @@ jobs:
           grep -B4 -A1 'bl.*0xdc4' work/disasm-arm.txt | tail -n 48 > work/dc4sites.txt
           grep -B4 -A1 'bl.*0x167c' work/disasm-arm.txt | head -n 14 >> work/dc4sites.txt
           emit "RM-718 all dc4 call sites (grep -B4 -A1, last 62 lines)" work/dc4sites.txt
-          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0xae0 --stop-address=0xbdc work/slice.bin > work/slice-a.txt 2>>firmware.log
-          emit "RM-718 dc4 T[10]/T[11] helpers, ARM disassembly (image+0xae0..0xbdc)" work/slice-a.txt
+          arm-none-eabi-objdump -D -b binary -m arm --adjust-vma=0 --start-address=0x200 --stop-address=0x340 work/slice.bin > work/slice-a.txt 2>>firmware.log
+          emit "RM-718 continuation pair loop + dc4(1)/(2), ARM disassembly (image+0x200..0x340)" work/slice-a.txt
           python3 - <<'PY'
           data = open('work/core.bin', 'rb').read()
           def dump(out, base, span):
@@ -424,7 +424,7 @@ jobs:
               boot1win = []
               boot1 = None
               probes = collections.Counter()
-              probe_keys = ('2fd039b0', 'pc=00000ddc', 'pc=00000dc8', 'pc=00001fa4', 'pc=00000dd0')
+              probe_keys = ('2fd039b0', 'pc=00000ddc', 'pc=00000dc8', 'pc=00001fa4', 'pc=00000dd0', 'pc=00000b00', 'pc=00000b74', 'pc=000016c8', 'pc=00000b70')
               tail = collections.deque(maxlen=tail_keep)
               with open(path, 'rb') as f:
                   for raw in f:
