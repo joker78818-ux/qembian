@@ -179,11 +179,27 @@ static void c6_page2000_write(void *opaque, hwaddr addr, uint64_t val,
 {
     C6Page2000 *p = opaque;
     unsigned i;
+    bool landed = false;
+    static int logged;
 
     for (i = 0; i < size; i++) {
         if (!c6_page2000_protected(addr + i)) {
             p->buf[addr + i] = (uint8_t)(val >> (i * 8));
+            landed = true;
         }
+    }
+    /*
+     * Diagnostic [run 51356734941]: boot #1 regressed to the validator
+     * after this region landed — some early store into a writable gap
+     * (offsets 0x000..0x04c / 0x800..0x1000) changes later behaviour vs
+     * the read-only overlay (which dropped it). Log the first landed
+     * writes with pc to find the writer; cap keeps the builder memset
+     * (1024 word stores) from flooding the log once reached.
+     */
+    if (landed && logged < 300) {
+        logged++;
+        qemu_log_mask(LOG_UNIMP, "nokiac6.page2000: W %08" HWADDR_PRIx " %u %08" PRIx64 " pc=%08x\n",
+                      0x2000 + addr, size, val, c6_pc());
     }
 }
 
