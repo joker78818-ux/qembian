@@ -1713,9 +1713,20 @@ static void nokia6680_init(MachineState *machine)
     rm1_board_init(machine, &rm1_phone_6680);
 }
 
+/* qembian: count QEMU-level machine resets (the initial one is #1). If the
+   guest loops at the logo without this incrementing, it is warm-resetting
+   itself (kernel panic path), not being reset by the emulation. */
+static void rm1_machine_reset_cb(void *opaque)
+{
+    static int count;
+
+    fprintf(stderr, "qembian: machine reset #%d\n", ++count);
+}
+
 static void nokian70_init(MachineState *machine)
 {
     rm1_board_init(machine, &rm1_phone_n70);
+    qemu_register_reset(rm1_machine_reset_cb, NULL);
 }
 
 static void nokian72_init(MachineState *machine)

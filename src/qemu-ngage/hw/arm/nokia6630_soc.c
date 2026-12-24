@@ -630,6 +630,9 @@ void rm1_nand_init(MemoryRegion *sys, struct omap_mpu_state_s *mpu, const char *
             nand_flush(&rm1_nand, 0, RM1_NAND_PAGES);
         }
     }
+    fprintf(stderr, "qembian: NAND %s (flash=%s pristine=%s)\n",
+            pristine ? "seeded from pristine" : "kept",
+            flash ? flash : "(null)", pristine ? pristine : "(null)");
     rm1_nand.flush = nand_flush;
     rm1_sram = memory_region_get_ram_ptr(&mpu->imif_ram);
     memory_region_init_io(mr, NULL, &nand_ops, NULL, "omap1610.nand", 0x100);
