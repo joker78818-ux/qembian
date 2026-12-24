@@ -1,10 +1,11 @@
 --- a/audio/audio-be.c
 +++ b/audio/audio-be.c
-@@ -271,4 +271,11 @@
+@@ -271,4 +271,12 @@
      },
  };
  
 -DEFINE_TYPES(audio_types)
++
 +/* qembian Android build only (the native patches/0004 patch of the
 +   Android apps): the DEFINE_TYPES registration constructor does not fire
 +   in libqemu-ngage.so's link, so ngage_android.c registers the audio-backend
@@ -15,55 +16,12 @@
 +}
 --- a/audio/audio-mixeng-be.c
 +++ b/audio/audio-mixeng-be.c
-@@ -1360,6 +1360,7 @@
-     AudioMixengBackendClass *k = AUDIO_MIXENG_BACKEND_GET_CLASS(be);
- 
-     be->dev = dev;
-+    fprintf(stderr, "qembian: mixeng realize dev set\n");
-     if (!k->get_buffer_in) {
-         k->get_buffer_in = audio_generic_get_buffer_in;
-         k->put_buffer_in = audio_generic_put_buffer_in;
-@@ -1369,8 +1370,11 @@
-         k->put_buffer_out = audio_generic_put_buffer_out;
-     }
- 
-+    fprintf(stderr, "qembian: mixeng realize before nb_voices_out\n");
-     audio_init_nb_voices_out(be, k, 1);
-+    fprintf(stderr, "qembian: mixeng realize after nb_voices_out\n");
-     audio_init_nb_voices_in(be, k, 0);
-+    fprintf(stderr, "qembian: mixeng realize after nb_voices_in\n");
- 
-     if (be->dev->timer_period <= 0) {
-         be->period_ticks = 1;
-@@ -1428,6 +1432,7 @@
- 
- static void audio_mixeng_backend_class_init(ObjectClass *klass, const void *data)
- {
-+    fprintf(stderr, "qembian: mixeng class_init\n");
-     AudioBackendClass *be = AUDIO_BACKEND_CLASS(klass);
- 
-     be->realize = audio_mixeng_backend_realize;
-@@ -1451,6 +1456,7 @@
- 
- static void audio_mixeng_backend_init(Object *obj)
- {
-+    fprintf(stderr, "qembian: mixeng init enter\n");
-     AudioMixengBackend *s = AUDIO_MIXENG_BACKEND(obj);
- 
-     QLIST_INIT(&s->hw_head_out);
-@@ -1463,6 +1469,7 @@
-     assert(s->vmse != NULL);
- 
-     vmstate_register_any(NULL, &vmstate_audio, s);
-+    fprintf(stderr, "qembian: mixeng init exit\n");
- }
- 
- static void audio_mixeng_backend_finalize(Object *obj)
-@@ -1779,4 +1786,11 @@
+@@ -1779,4 +1779,12 @@
      },
  };
  
 -DEFINE_TYPES(audio_types)
++
 +/* qembian Android build only (the native patches/0004 patch of the
 +   Android apps): the DEFINE_TYPES registration constructor does not fire
 +   in libqemu-ngage.so's link, so ngage_android.c registers the audio-mixeng-backend
@@ -72,37 +30,3 @@
 +{
 +    type_register_static_array(audio_types, ARRAY_SIZE(audio_types));
 +}
---- a/audio/audio_template.h
-+++ b/audio/audio_template.h
-@@ -40,11 +40,22 @@
-                                               AudioMixengBackendClass *k,
-                                               int min_voices)
- {
-+    fprintf(stderr, "qembian: init_nb_voices %s enter\n", NAME);
-     const char *be_name = object_class_get_name(OBJECT_CLASS(k));
-+    fprintf(stderr, "qembian: init_nb_voices %s be_name=%s\n", NAME, be_name ? be_name : "(null)");
-     int max_voices = glue(k->max_voices_, TYPE);
-     size_t voice_size = glue(k->voice_size_, TYPE);
-+    fprintf(stderr, "qembian: init_nb_voices %s max=%d voice_size=%zu dev=%p driver=%d\n",
-+            NAME, max_voices, voice_size, (void *)s->dev,
-+            s->dev ? (int)s->dev->driver : -1);
- 
--    glue(s->nb_hw_voices_, TYPE) = glue(audio_get_pdo_, TYPE)(s->dev)->voices;
-+    {
-+        AudiodevPerDirectionOptions *_pdo = glue(audio_get_pdo_, TYPE)(s->dev);
-+        fprintf(stderr, "qembian: init_nb_voices %s pdo=%p\n", NAME, (void *)_pdo);
-+        glue(s->nb_hw_voices_, TYPE) = _pdo->voices;
-+    }
-+    fprintf(stderr, "qembian: init_nb_voices %s nb=%d max=%d voice_size=%zu\n",
-+            NAME, glue(s->nb_hw_voices_, TYPE), max_voices, voice_size);
-     if (glue(s->nb_hw_voices_, TYPE) > max_voices) {
-         if (!max_voices) {
- #ifdef DAC
-@@ -73,6 +84,7 @@
-         audio_bug("backend=`%s' voice_size=%zu max_voices=0",
-                   be_name, voice_size);
-     }
-+    fprintf(stderr, "qembian: init_nb_voices %s exit\n", NAME);
- }
- 
- static void glue (audio_pcm_hw_free_resources_, TYPE) (HW *hw)

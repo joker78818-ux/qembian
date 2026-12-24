@@ -34,7 +34,10 @@ from a bundle made by `android-n70/tools/make_bundle.py` (the prepare steps belo
 FIASCO split → xzip inflate → `rm1_nand.py` NAND, plus `isi-replies-rm84.txt`), the screen over
 QMP screendump polling, and the RM84 keypad drawn under it. The bundle's `rom/nand.img` is the
 pristine NAND below; the board seeds the kept `n70.flash` from it on first start, so no
-`--flash-from` seed is needed (one can still be passed). Tutorial, firmware hashes and limits:
+`--flash-from` seed is needed (one can still be passed). On-device status (2026-12-24): the
+app boots to the S60 home screen; the first boot loops/restarts at the NOKIA logo while C: is
+formatted, **the second boot from the kept NAND works** (the unchecked item below, answered
+for Android at least). Tutorial, firmware hashes and limits:
 [android-n70/README.md](../../../android-n70/README.md). The app also builds the bundle itself (`FirmwareBuilder.kt` — the prepare steps below in
 Kotlin, unit-tested against the Python tools' vectors down to a SHA-256-identical synthetic
 NAND image): give it the firmware zip on the phone (**Build bundle from firmware zip…** on

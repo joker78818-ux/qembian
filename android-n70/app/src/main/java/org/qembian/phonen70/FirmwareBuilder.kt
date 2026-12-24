@@ -39,7 +39,6 @@ object FirmwareBuilder {
         "-qmp", "unix:@DATA@/qmp.sock,server,nowait",
         "-rtc", "base=localtime",
         "-accel", "tcg,tb-size=256",
-        "-d", "guest_errors,unimp",
     )
 
     /** bundle.json, byte for byte as make_bundle.py writes it (json.dump indent=1). */
