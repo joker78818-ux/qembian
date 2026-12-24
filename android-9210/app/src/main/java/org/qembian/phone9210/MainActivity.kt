@@ -31,8 +31,9 @@ import kotlin.concurrent.thread
 
 /** The 9210, full screen landscape (android-9210/README.md). The bundle
  *  (android-9210/tools/make_bundle.py, pushed to files/bundles/nokia9210/) says where the ROM is;
- *  this activity only: starts QEMU (Native.start, once per process), shows its screen (QMP
- *  screendump -> PPM -> the ImageView, polled on a thread), draws the 9210's keyboards
+ *  this activity only: starts QEMU (Native.start, once per process), shows its screen (the
+ *  native side pushes each frame as the guest draws it; the ImageView is fed on a thread),
+ *  draws the 9210's keyboards
  *  (KeyboardView) and forwards a hardware keyboard's keys (KeyMap). Android's back is eaten (Esc
  *  is a drawn 9210 key, on the button strip); Exit is the floating button. The manifest's
  *  configChanges keep a rotation from recreating this activity under the running QEMU.
@@ -227,7 +228,7 @@ class MainActivity : Activity() {
         Log.i("qembian9210", "starting QEMU: ${args.joinToString(" ")}")
         Native.start(args.toTypedArray())
         nativeStarted = true
-        startScreenPoll(data)
+        startScreenFeed()
     }
 
     /** The bundle search roots: internal files/bundles first (where push_bundle.sh puts it and
@@ -421,63 +422,61 @@ class MainActivity : Activity() {
         return false
     }
 
-    /** The screen, the way the desktop window gets it (eka1/tools/ngage_phone.py): ask QEMU for a
-     *  screendump of the board's console, decode the PPM, show it. Polled: the Series 80 Desk is
-     *  mostly still, and a dump is a 640x200 PPM. */
-    private fun startScreenPoll(data: File) {
-        val ppm = File(data, "screen.ppm")
-        thread(name = "screen-poll") {
-            val qmp = QmpSocket(File(data, "qmp.sock").absolutePath)
-            var connected = false
+    /** The screen, pushed by the native side (ngage_android.c's DisplayChangeListener on
+     *  console 0): awaitFrame blocks until the guest draws the next frame — animations
+     *  included, at their own pace — then its pixels are copied into a reused buffer and
+     *  set into one reused Bitmap. (The old QMP-screendump-to-PPM poll ran at a fixed
+     *  150 ms, quantized animations to ~7 fps, allocated a Bitmap per frame, and stalled
+     *  QEMU's main loop writing a file every dump.) Two pixel buffers ping-pong so a slow
+     *  UI thread never reads the array being overwritten. */
+    private fun startScreenFeed() {
+        thread(name = "screen-feed") {
+            var seen = 0L
             var firstFrame = true
+            var bitmap: Bitmap? = null
+            val buffers = arrayOfNulls<IntArray>(2)
+            var nextBuffer = 0
             while (!quitting) {
                 try {
-                    if (!connected) {
-                        connected = qmp.connect()
-                        if (!connected) {
-                            Thread.sleep(500)
-                            continue
-                        }
-                    }
-                    val ok = try {
-                        qmp.screendump(ppm.absolutePath)
-                    } catch (e: Exception) {
-                        false
-                    }
-                    if (!ok) {
-                        connected = false
-                        qmp.close()
-                        continue
-                    }
-                    val img = try {
-                        Ppm.decode(ppm.readBytes())
-                    } catch (e: Exception) {
-                        null
-                    }
-                    if (img != null) {
-                        val bmp = Bitmap.createBitmap(img.argb, img.w, img.h, Bitmap.Config.ARGB_8888)
-                        runOnUiThread {
-                            try {
-                                if (!quitting) screen.setImageBitmap(bmp)
-                            } catch (t: Throwable) {
-                                Log.e("qembian9210", "setImageBitmap failed", t)
+                    val version = Native.awaitFrame(seen, 250)   // timeout: re-check quitting
+                    if (version == seen) continue
+                    seen = version
+                    val size = Native.frameSize()
+                    if (size == 0) continue
+                    val w = size ushr 16
+                    val h = size and 0xffff
+                    val slot = nextBuffer
+                    nextBuffer = 1 - nextBuffer
+                    val existing = buffers[slot]
+                    val frame = if (existing != null && existing.size == w * h) existing
+                        else IntArray(w * h).also { buffers[slot] = it }
+                    if (Native.copyFrame(frame) <= 0) continue
+                    runOnUiThread {
+                        try {
+                            if (!quitting) {
+                                var bmp = bitmap
+                                if (bmp == null || bmp.width != w || bmp.height != h) {
+                                    bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                    bitmap = bmp
+                                    screen.setImageBitmap(bmp)
+                                }
+                                bmp.setPixels(frame, 0, w, 0, 0, w, h)
+                                screen.invalidate()
                             }
-                        }
-                        if (firstFrame) {
-                            firstFrame = false
-                            // the phone is up: clear the start breadcrumb and any old error
-                            startMarkerFile().delete()
-                            lastErrorFile().delete()
-                            Log.i("qembian9210", "first screen frame (${img.w}x${img.h})")
+                        } catch (t: Throwable) {
+                            Log.e("qembian9210", "showing a screen frame failed", t)
                         }
                     }
-                    Thread.sleep(150)
+                    if (firstFrame) {
+                        firstFrame = false
+                        // the phone is up: clear the start breadcrumb and any old error
+                        startMarkerFile().delete()
+                        lastErrorFile().delete()
+                        Log.i("qembian9210", "first screen frame (${w}x${h})")
+                    }
                 } catch (t: Throwable) {
-                    // a poll failure must never take the app down with the phone still booting
-                    if (t is InterruptedException) break
-                    Log.e("qembian9210", "screen poll", t)
-                    connected = false
-                    qmp.close()
+                    // a feed failure must never take the app down with the phone still booting
+                    Log.e("qembian9210", "screen feed", t)
                     try {
                         Thread.sleep(300)
                     } catch (ie: InterruptedException) {

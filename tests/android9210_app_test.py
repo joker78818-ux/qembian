@@ -58,8 +58,10 @@ class Structure(unittest.TestCase):
                       read('app/src/main/java/org/qembian/phone9210/Native.kt'))
         self.assertIn('-Wl,-soname,libqemu-ngage.so', read('native/build.sh'))
         jni = read('native/ngage_android.c')
-        for fn in ('start', 'key', 'quit'):
+        for fn in ('start', 'key', 'quit', 'awaitFrame', 'frameSize', 'copyFrame'):
             self.assertIn('Java_org_qembian_phone9210_Native_' + fn, jni)
+        # the screen is pushed by a display listener, not polled via screendump
+        self.assertIn('qemu_console_register_listener', jni)
         # this tree's key handlers take Linux key codes (nokia9210.c's rae3_key_event converts
         # back), so keys go in as linux codes, like the syborg PoC's glue does
         self.assertIn('qemu_input_event_send_key_linux', jni)

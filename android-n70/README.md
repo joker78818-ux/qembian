@@ -3,8 +3,8 @@
 The Nokia N70 (RM-84, Series 60 2nd Edition FP3, Symbian 8.1a, EKA1) full screen on an
 Android phone, portrait like the real thing: QEMU 11.1.3 with our EKA1 boards
 (`src/qemu-ngage`, the `nokian70` machine — the 6630's OMAP1710 board with the N70's phone
-description) runs inside the app (`libqemu-ngage.so`), the phone's 176x208 screen comes over
-QMP screendump, and the N70's own keypad — softkeys, Call/End, Menu, the joystick, C and Edit,
+description) runs inside the app (`libqemu-ngage.so`), the phone's 176x208 screen is pushed to
+it frame by frame by a display listener in the native wrapper, and the N70's own keypad — softkeys, Call/End, Menu, the joystick, C and Edit,
 the digit rows and the Camera key — is drawn under it; a USB/Bluetooth keyboard works too,
 through the same key table (`nokia6630_keys.h` RM84_KEYS) the desktop window uses.
 
@@ -83,7 +83,7 @@ pristine NAND image (ROFS + variant ROFx + SOS-USER at 0x2600000). It writes
 | `rom/ROM.bin` | the inflated EKA1 core ROM (the board loads it from the `ppm=` directory), a few MB |
 | `rom/nand.img` | the pristine 69,206,016-byte NAND image (mostly erased pages: the bundle zip compresses well) |
 | `isi-replies-rm84.txt` | the modem reply table, passed as `isi=` |
-| `qemu-args.txt` | the QEMU command line: `-M nokian70,ppm=@BUNDLE@/rom,isi=@BUNDLE@/isi-replies-rm84.txt,flash=@DATA@/n70.flash`, `-bios` ROM.bin, display none, QMP socket for the screendump, serial logs; `@BUNDLE@`/`@DATA@` are substituted by the app |
+| `qemu-args.txt` | the QEMU command line: `-M nokian70,ppm=@BUNDLE@/rom,isi=@BUNDLE@/isi-replies-rm84.txt,flash=@DATA@/n70.flash`, `-bios` ROM.bin, display none, QMP socket, serial logs; `@BUNDLE@`/`@DATA@` are substituted by the app |
 | `bundle.json` | id, name, 176x208 screen, NAND size |
 
 The extraction validates the ROM header (EKA1 base `0x50000000` at +0x8C), so a wrong file
@@ -189,7 +189,7 @@ and the QEMU tarball the desktop build uses (the root sources.lock), then builds
 | `native/build.sh` | glib, pixman (static), QEMU 11.1.3 + the ngage boards, relinked as `libqemu-ngage.so` (the same build as android-9210's, different output directory) |
 | `native/ngage_android.c` | JNI: start QEMU on a thread, stderr to logcat, keys as main-loop bottom halves |
 | `native/patches/`, `native/sources.lock`, `native/include/` | what the Android build adds on the desktop tree (the meson librt patch, the glib/pixman pins, the bionic compat header) |
-| `app/` | Kotlin, one Activity (`MainActivity`), the drawn keypad (`KeyboardView`, `Keys.kt`), the QMP screendump client (`Qmp.kt`, `Ppm.kt`), the JNI bindings (`Native`) |
+| `app/` | Kotlin, one Activity (`MainActivity`), the drawn keypad (`KeyboardView`, `Keys.kt`), the JNI bindings (`Native`, incl. the pushed-frame screen feed); `Qmp.kt`/`Ppm.kt` (the old screendump path) remain as utilities |
 | `tools/make_bundle.py` | the N70 bundle (extracted `ROM.bin`, built `nand.img`, ISI replies, `qemu-args.txt`, optional `--flash-from` NAND seed) |
 | `tools/push_bundle.sh` | the bundle into the app's storage |
 
@@ -197,10 +197,10 @@ and the QEMU tarball the desktop build uses (the root sources.lock), then builds
 
 - Boot to the S60 home screen and the Menu grid is verified on the desktop board (see
   [the N70 bring-up](../docs/devices/nokia-n70-rm84/bring-up.md)); on Android the path is the
-  same QEMU (same overlay, same patches) with the screen read back by QMP screendump polling
-  every 150 ms instead of a direct blit — [the desktop window](../eka1/tools/ngage_phone.py)
-  does the same, and the standby screen is mostly still. A native framebuffer handover can
-  replace the polling later.
+  same QEMU (same overlay, same patches) with the screen pushed frame by frame from a
+  QEMU display listener in the native wrapper (`ngage_android.c`), so animations play at
+  the guest's own pace ([the desktop window](../eka1/tools/ngage_phone.py) still polls
+  QMP screendumps); boots to the home screen on the phone verified 2026-12-24.
 - The board's camera (test pattern [V desktop run]) is in the library and the app draws its
   key, but the viewfinder on Android is [I] unverified; a second boot from a kept NAND is also
   not yet checked on the desktop (the 6630's open stall), so kept-NAND boots on the phone may
