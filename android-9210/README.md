@@ -3,7 +3,8 @@
 The Nokia 9210 Communicator (RAE-3, Series 80 1st edition, Symbian 6.0, EKA1) full screen on an
 Android phone, landscape like the real thing when open: QEMU 11.1.3 with our EKA1 boards
 (`src/qemu-ngage`, the `nokia9210` board) runs inside the app (`libqemu-ngage.so`), the phone's
-640x200 screen comes over QMP screendump, and the 9210's own keyboard — the inner QWERTY, the
+640x200 screen is pushed to it frame by frame by a display listener in the native wrapper,
+and the 9210's own keyboard — the inner QWERTY, the
 command buttons beside the screen and the application keys — is drawn under it; a USB/Bluetooth
 keyboard works too, through the same key table (`nokia9210_keys.h`) the desktop window uses.
 
@@ -87,7 +88,7 @@ It extracts the core ROM the same way the desktop bring-up does
 | File | What |
 |---|---|
 | `rom/ROM.bin` | the extracted EKA1 core ROM (the board loads it from the `ppm=` directory), a few MB |
-| `qemu-args.txt` | the QEMU command line: `-M nokia9210,ppm=@BUNDLE@/rom,flash=@DATA@/9210.flash`, display none, QMP socket for the screendump, serial logs; `@BUNDLE@`/`@DATA@` are substituted by the app |
+| `qemu-args.txt` | the QEMU command line: `-M nokia9210,ppm=@BUNDLE@/rom,flash=@DATA@/9210.flash`, display none, QMP socket, serial logs; `@BUNDLE@`/`@DATA@` are substituted by the app |
 | `bundle.json` | id, name, 640x200 screen, DataFlash size |
 
 The extraction validates the ROM header (EKA1 base `0x50000000` at +0x8C, size at +0x90), so a
@@ -182,16 +183,16 @@ and the QEMU tarball the desktop build uses (the root sources.lock), then builds
 | `native/build.sh` | glib, pixman (static), QEMU 11.1.3 + the ngage boards, relinked as `libqemu-ngage.so` |
 | `native/ngage_android.c` | JNI: start QEMU on a thread, stderr to logcat, keys as main-loop bottom halves |
 | `native/patches/`, `native/sources.lock`, `native/include/` | what the Android build adds on the desktop tree (the meson librt patch, the glib/pixman pins, the bionic compat header) |
-| `app/` | Kotlin, one Activity (`MainActivity`), the drawn keyboards (`KeyboardView`, `Keys.kt`), the QMP screendump client (`Qmp.kt`, `Ppm.kt`), the JNI bindings (`Native`) |
+| `app/` | Kotlin, one Activity (`MainActivity`), the drawn keyboards (`KeyboardView`, `Keys.kt`), the JNI bindings (`Native`, incl. the pushed-frame screen feed); `Qmp.kt`/`Ppm.kt` (the old screendump path) remain as utilities |
 | `tools/make_bundle.py` | the 9210 bundle (extracted `ROM.bin`, `qemu-args.txt`, optional `--flash-from` C: seed) |
 | `tools/push_bundle.sh` | the bundle into the app's storage |
 
 ## State
 
 - Boot to the Series 80 Desk tested on the desktop board; on Android the path is the same QEMU
-  (same overlay, same patches) with the screen read back by QMP screendump polling every 150 ms
-  instead of a direct blit — [the desktop window](../eka1/tools/ngage_phone.py) does the same, and
-  the Desk is mostly still. A native framebuffer handover can replace the polling later.
+  (same overlay, same patches) with the screen pushed frame by frame from a QEMU display
+  listener in the native wrapper (`ngage_android.c`), so animations play at the guest's own
+  pace ([the desktop window](../eka1/tools/ngage_phone.py) still polls QMP screendumps).
 - The board's IrDA (the SIR UART) and the `-M nokia9210i` (RAE-5) machine exist on the desktop and
   are built into the library, but the app wires neither yet (the bundle is the 9210's ROM).
 - arm64-v8a only (the library is built once, for arm64); minSdk 30.

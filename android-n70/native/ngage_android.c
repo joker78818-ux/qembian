@@ -3,8 +3,9 @@
  * QEMU only by android-n70/native/build.sh (the pattern is android/native/syborg_android.c's).
  * QEMU runs on its own thread in the app's process; the Kotlin activity
  * (android-n70/app, class org.qembian.phonen70.Native) starts it with the bundle's arguments and
- * forwards keys. The screen comes from QMP screendump (the Kotlin side polls it, like the desktop
- * window), so there is no window to hand over here. Everything that touches QEMU state runs on
+ * forwards keys. The screen is pushed: a DisplayChangeListener on console 0 (below) copies
+ * each guest frame into a small framebuffer the Kotlin side waits on, so there is no window
+ * to hand over here. Everything that touches QEMU state runs on
  * QEMU's main loop (a bottom half), never on the Java threads.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -16,6 +17,7 @@
 #include "system/runstate.h"
 #include "system/replay.h"
 #include "ui/input.h"
+#include "ui/console.h"
 #include "qom/object.h"
 #include "qemu/module.h"
 #include "qapi/util.h"
@@ -209,6 +211,106 @@ static void log_redirect(void)
     }
 }
 
+/* ---- the screen push: QEMU console 0 -> fb, waited on by the Kotlin screen thread ----
+   A DisplayChangeListener registered after qemu_init (console 0 exists by then). Its
+   dpy_refresh pumps the board's gfx_update every update_interval ms: under -display none
+   QEMU runs no refresh timer of its own, so the panel used to repaint only when a QMP
+   screendump forced it — the 150 ms poll cadence quantized the boot animation to ~7 fps
+   and each dump stalled the main loop writing its PPM file (the freezes). Now every frame
+   the guest draws is copied (dirty rect only, alpha forced opaque — the surface's is
+   don't-care) and the screen thread is woken at once; an idle screen costs nothing. */
+static pthread_mutex_t fb_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t fb_cond = PTHREAD_COND_INITIALIZER;
+static uint32_t *fb_pixels;
+static int fb_w, fb_h;
+static int64_t fb_version;
+
+static void fb_ensure_size(int w, int h)    /* caller holds fb_lock */
+{
+    if (w <= 0 || h <= 0 || (fb_pixels && fb_w == w && fb_h == h)) {
+        return;
+    }
+    free(fb_pixels);
+    fb_pixels = g_new0(uint32_t, (size_t)w * h);
+    fb_w = w;
+    fb_h = h;
+}
+
+static void fb_copy_surface(DisplaySurface *surf, int x, int y, int w, int h)
+{
+    int sw = surface_width(surf), sh = surface_height(surf);
+    int stride = surface_stride(surf);
+    const uint8_t *src = surface_data(surf);
+    int x1 = MIN(x + w, sw), y1 = MIN(y + h, sh);
+
+    if (!src || x < 0 || y < 0 || x1 <= x || y1 <= y) {
+        return;
+    }
+    pthread_mutex_lock(&fb_lock);
+    fb_ensure_size(sw, sh);
+    for (int row = y; row < y1; row++) {
+        const uint32_t *srow = (const uint32_t *)(src + (size_t)row * stride);
+        uint32_t *drow = fb_pixels + (size_t)row * fb_w;
+        for (int col = x; col < x1; col++) {
+            drow[col] = srow[col] | 0xff000000u;
+        }
+    }
+    fb_version++;
+    pthread_cond_broadcast(&fb_cond);
+    pthread_mutex_unlock(&fb_lock);
+}
+
+static void screen_dpy_refresh(DisplayChangeListener *dcl)
+{
+    qemu_console_hw_update(dcl->con);
+}
+
+static void screen_dpy_gfx_update(DisplayChangeListener *dcl,
+                                  int x, int y, int w, int h)
+{
+    DisplaySurface *surf = qemu_console_surface(dcl->con);
+
+    if (surf) {
+        fb_copy_surface(surf, x, y, w, h);
+    }
+}
+
+static void screen_dpy_gfx_switch(DisplayChangeListener *dcl,
+                                  DisplaySurface *surf)
+{
+    (void)dcl;
+    if (surf) {
+        fb_copy_surface(surf, 0, 0, surface_width(surf), surface_height(surf));
+    }
+}
+
+static const DisplayChangeListenerOps screen_ops = {
+    .dpy_name = "qembian-android",
+    .dpy_refresh = screen_dpy_refresh,
+    .dpy_gfx_update = screen_dpy_gfx_update,
+    .dpy_gfx_switch = screen_dpy_gfx_switch,
+};
+
+static DisplayChangeListener screen_dcl;
+
+static void screen_register(void)
+{
+    QemuConsole *con = qemu_console_lookup_by_index(0);
+
+    if (!con) {
+        con = qemu_console_lookup_default();
+    }
+    if (!con) {
+        fprintf(stderr, "qembian: no console for the screen push\n");
+        return;
+    }
+    screen_dcl.update_interval = 16;    /* pump the panel's gfx_update at ~60 Hz */
+    qemu_console_register_listener(con, &screen_dcl, &screen_ops);
+    fprintf(stderr, "qembian: screen push on console %d (%dx%d)\n",
+            qemu_console_get_index(con),
+            qemu_console_get_width(con, 0), qemu_console_get_height(con, 0));
+}
+
 /* ---- the emulator thread: what QEMU's main() does (system/main.c, not linked into the library) */
 __attribute__((weak)) int (*qemu_main)(void);   /* main.c's in the executable; ours in the library */
 static int q_argc;
@@ -220,6 +322,7 @@ static void *qemu_thread_main(void *unused)
        scheduler keeps the vCPU on a big core and does not preempt it for background work */
     setpriority(PRIO_PROCESS, 0, -10);
     qemu_init(q_argc, q_argv);
+    screen_register();                  /* the machine (and console 0) exists now; BQL still held */
     bql_unlock();
     replay_mutex_unlock();
     replay_mutex_lock();                /* main.c's qemu_default_main */
@@ -304,4 +407,61 @@ JNIEXPORT void JNICALL Java_org_qembian_phonen70_Native_key(JNIEnv *env, jclass 
 JNIEXPORT void JNICALL Java_org_qembian_phonen70_Native_quit(JNIEnv *env, jclass cls)
 {
     in_post(EV_QUIT, 0, 0);
+}
+
+/* ---- the screen feed (the Kotlin screen thread): wait for the next pushed frame,
+   then copy its pixels (ARGB ints, row-major) into a reused array ---- */
+JNIEXPORT jlong JNICALL Java_org_qembian_phonen70_Native_awaitFrame(JNIEnv *env, jclass cls,
+                                                                    jlong seen, jint timeout_ms)
+{
+    int64_t version;
+
+    pthread_mutex_lock(&fb_lock);
+    if (timeout_ms > 0) {
+        struct timespec ts;
+
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += timeout_ms / 1000;
+        ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
+        if (ts.tv_nsec >= 1000000000L) {
+            ts.tv_nsec -= 1000000000L;
+            ts.tv_sec++;
+        }
+        while (fb_version == seen &&
+               pthread_cond_timedwait(&fb_cond, &fb_lock, &ts) == 0) {
+            /* spurious wakeup: still within the deadline, keep waiting */
+        }
+    } else {
+        while (fb_version == seen) {
+            pthread_cond_wait(&fb_cond, &fb_lock);
+        }
+    }
+    version = fb_version;
+    pthread_mutex_unlock(&fb_lock);
+    return version;
+}
+
+JNIEXPORT jint JNICALL Java_org_qembian_phonen70_Native_frameSize(JNIEnv *env, jclass cls)
+{
+    jint size;
+
+    pthread_mutex_lock(&fb_lock);
+    size = fb_pixels ? (fb_w << 16) | fb_h : 0;
+    pthread_mutex_unlock(&fb_lock);
+    return size;
+}
+
+JNIEXPORT jint JNICALL Java_org_qembian_phonen70_Native_copyFrame(JNIEnv *env, jclass cls,
+                                                                  jintArray pixels)
+{
+    jsize cap = (*env)->GetArrayLength(env, pixels);
+    jint n = 0;
+
+    pthread_mutex_lock(&fb_lock);
+    if (fb_pixels && cap > 0) {
+        n = MIN(cap, fb_w * fb_h);
+        (*env)->SetIntArrayRegion(env, pixels, 0, n, (const jint *)fb_pixels);
+    }
+    pthread_mutex_unlock(&fb_lock);
+    return n;
 }

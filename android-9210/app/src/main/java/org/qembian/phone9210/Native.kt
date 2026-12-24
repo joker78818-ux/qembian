@@ -15,4 +15,17 @@ object Native {
 
     /** Switches the phone off: QEMU shuts down and the process ends. */
     @JvmStatic external fun quit()
+
+    /** Waits until the phone's screen has a newer frame than [seenVersion] (or [timeoutMs]
+     *  passes; 0 waits forever) and returns the current frame version. The native side pushes
+     *  each frame the guest draws (ngage_android.c's DisplayChangeListener), so the boot
+     *  animation plays at the guest's own pace instead of a poll's. */
+    @JvmStatic external fun awaitFrame(seenVersion: Long, timeoutMs: Int): Long
+
+    /** The current frame's size packed as (width shl 16) or height; 0 before the first frame. */
+    @JvmStatic external fun frameSize(): Int
+
+    /** Copies the current frame's pixels (ARGB ints, row-major) into [pixels]; returns how
+     *  many were copied (0 before the first frame). */
+    @JvmStatic external fun copyFrame(pixels: IntArray): Int
 }
