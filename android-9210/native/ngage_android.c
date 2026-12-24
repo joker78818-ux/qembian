@@ -220,7 +220,21 @@ static void log_redirect(void)
    the guest draws is copied (dirty rect only, alpha forced opaque — the surface's is
    don't-care) and the screen thread is woken at once; an idle screen costs nothing. */
 static pthread_mutex_t fb_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t fb_cond = PTHREAD_COND_INITIALIZER;
+/* monotonic-clocked condvar (init once, thread-safe): awaitFrame's deadline is computed
+   from CLOCK_MONOTONIC, so the two clocks must agree by construction */
+static pthread_cond_t fb_cond;
+static pthread_once_t fb_cond_once = PTHREAD_ONCE_INIT;
+
+static void fb_cond_init(void)
+{
+    pthread_condattr_t attr;
+
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&fb_cond, &attr);
+    pthread_condattr_destroy(&attr);
+}
+
 static uint32_t *fb_pixels;
 static int fb_w, fb_h;
 static int64_t fb_version;
@@ -246,6 +260,7 @@ static void fb_copy_surface(DisplaySurface *surf, int x, int y, int w, int h)
     if (!src || x < 0 || y < 0 || x1 <= x || y1 <= y) {
         return;
     }
+    pthread_once(&fb_cond_once, fb_cond_init);
     pthread_mutex_lock(&fb_lock);
     fb_ensure_size(sw, sh);
     for (int row = y; row < y1; row++) {
@@ -416,11 +431,12 @@ JNIEXPORT jlong JNICALL Java_org_qembian_phone9210_Native_awaitFrame(JNIEnv *env
 {
     int64_t version;
 
+    pthread_once(&fb_cond_once, fb_cond_init);
     pthread_mutex_lock(&fb_lock);
     if (timeout_ms > 0) {
         struct timespec ts;
 
-        clock_gettime(CLOCK_REALTIME, &ts);
+        clock_gettime(CLOCK_MONOTONIC, &ts);
         ts.tv_sec += timeout_ms / 1000;
         ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
         if (ts.tv_nsec >= 1000000000L) {

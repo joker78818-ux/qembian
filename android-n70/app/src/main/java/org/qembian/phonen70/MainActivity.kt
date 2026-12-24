@@ -2,6 +2,9 @@ package org.qembian.phonen70
 
 import android.app.Activity
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -556,10 +559,16 @@ class MainActivity : Activity() {
                                 if (bmp == null || bmp.width != w || bmp.height != h) {
                                     bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                                     bitmap = bmp
-                                    screen.setImageBitmap(bmp)
                                 }
                                 bmp.setPixels(frame, 0, w, 0, 0, w, h)
-                                screen.invalidate()
+                                // DIAG (remove once the logo freeze is understood): the
+                                // native frame version, top-left — if it keeps advancing,
+                                // frames are flowing and the guest is what stands still
+                                Canvas(bmp).drawText(version.toString(), 2f, 14f,
+                                    Paint().apply { color = Color.RED; textSize = 14f })
+                                // re-set every frame: with only invalidate(), a mutated
+                                // Bitmap's GPU texture can go stale (the frozen logo)
+                                screen.setImageBitmap(bmp)
                             }
                         } catch (t: Throwable) {
                             Log.e("qembiann70", "showing a screen frame failed", t)
