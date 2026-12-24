@@ -51,6 +51,7 @@ class FirmwareBuilderTest {
                 "-qmp", "unix:@DATA@/qmp.sock,server,nowait",
                 "-rtc", "base=localtime",
                 "-accel", "tcg,tb-size=256",
+                "-d", "guest_errors,unimp",
             ),
             FirmwareBuilder.qemuArgs())
     }
