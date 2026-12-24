@@ -48,11 +48,8 @@ void qembian_aaudio_register(void);
 
 static void qembian_audio_qom_init(void)
 {
-    fprintf(stderr, "qembian: audio qom init enter\n");
     qembian_audio_backend_register();
-    fprintf(stderr, "qembian: audio-backend registered\n");
     qembian_audio_mixeng_backend_register();
-    fprintf(stderr, "qembian: audio-mixeng-backend registered\n");
     qembian_aaudio_register();
 }
 module_init(qembian_audio_qom_init, MODULE_INIT_QOM);

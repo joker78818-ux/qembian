@@ -238,17 +238,11 @@ static void aaudio_enable_out(HWVoiceOut *hw, bool enable)
 
 static bool audio_aaudio_realize(AudioBackend *abe, Audiodev *dev, Error **errp)
 {
-    bool ret;
-
-    fprintf(stderr, "qembian: aaudio realize enter\n");
-    ret = audio_aaudio_parent_class->realize(abe, dev, errp);
-    fprintf(stderr, "qembian: aaudio realize exit %d\n", ret);
-    return ret;
+    return audio_aaudio_parent_class->realize(abe, dev, errp);
 }
 
 static void audio_aaudio_class_init(ObjectClass *klass, const void *data)
 {
-    fprintf(stderr, "qembian: aaudio class_init enter\n");
     AudioBackendClass *b = AUDIO_BACKEND_CLASS(klass);
     AudioMixengBackendClass *k = AUDIO_MIXENG_BACKEND_CLASS(klass);
 
@@ -268,7 +262,6 @@ static void audio_aaudio_class_init(ObjectClass *klass, const void *data)
     k->get_buffer_out = aaudio_get_buffer_out;
     k->put_buffer_out = aaudio_put_buffer_out;
     k->enable_out = aaudio_enable_out;
-    fprintf(stderr, "qembian: aaudio class_init exit\n");
 }
 
 static const TypeInfo audio_types[] = {
